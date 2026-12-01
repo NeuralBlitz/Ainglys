@@ -16,6 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.9.30"
       - name: Verify committed dependency lock
         run: uv lock --check
       - name: Verify minimal Compose configuration
@@ -37,15 +39,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-python@v7
+      - uses: astral-sh/setup-uv@v7
         with:
+          version: "0.9.30"
           python-version: '3.11'
-          cache: pip
-      - name: Install and validate dependencies
+      - name: Install and validate locked dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]'
-          python -m pip check
+          uv sync --locked --extra dev
+          uv pip check
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Run repository and ACCA tests with coverage
         env:
           AI_HUB_API_KEY: ci-only-development-key-at-least-32-characters
@@ -145,15 +147,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-python@v7
+      - uses: astral-sh/setup-uv@v7
         with:
+          version: "0.9.30"
           python-version: ${{ matrix.python-version }}
-          cache: pip
-      - name: Install the full root package
+      - name: Install the full locked root package
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]'
-          python -m pip check
+          uv sync --locked --extra dev
+          uv pip check
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Check imports and Python syntax
         run: |
           python -m compileall -q src projects/acca/src tests
