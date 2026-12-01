@@ -365,12 +365,19 @@ def delete_model(model_name: str):
     try:
         # Validate the route parameter at the API boundary before filesystem access.
         validate_model_name(model_name)
-        model_path, metadata_path = _model_artifacts(model_name)
-        if not model_path.is_file():
+        # Select a directory entry by exact name rather than constructing a
+        # filesystem path from the request parameter.
+        entries = {entry.name: entry for entry in MODELS_DIR.iterdir()}
+        model_path = entries.get(f"{model_name}.pt")
+        metadata_path = entries.get(f"{model_name}.json")
+        if ((model_path is not None and model_path.is_symlink()) or
+                (metadata_path is not None and metadata_path.is_symlink())):
+            raise HTTPException(status_code=422, detail="Model artifact symlinks are not permitted")
+        if model_path is None or not model_path.is_file():
             raise HTTPException(status_code=404, detail=f"Model {model_name} not found")
 
         model_path.unlink()
-        if metadata_path.is_file():
+        if metadata_path is not None and metadata_path.is_file():
             metadata_path.unlink()
 
         return {"status": "deleted", "model_name": model_name}
