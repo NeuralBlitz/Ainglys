@@ -13,16 +13,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy package sources before installation; editable installs can mask broken images.
-COPY pyproject.toml ./
+# Install from the same committed lock as CI, including Linux CPU-only torch.
+# Keep the environment outside /app so COPY and bind mounts cannot hide it.
+COPY --from=ghcr.io/astral-sh/uv:0.9.30 /uv /uvx /bin/
+ENV UV_PROJECT_ENVIRONMENT=/opt/ainglys-venv \
+    UV_LINK_MODE=copy \
+    PATH="/opt/ainglys-venv/bin:$PATH"
+COPY pyproject.toml uv.lock ./
 COPY src/ ./src/
 COPY projects/acca/src/ ./projects/acca/src/
-# Docker is Linux-only: install the pinned CPU build, not multi-GB CUDA bundles.
-# Keep this pinned version synchronized with uv.lock.
-RUN python -m pip install --upgrade pip \
-    && python -m pip install --no-cache-dir "torch==2.10.0+cpu" \
-         --index-url https://download.pytorch.org/whl/cpu \
-    && python -m pip install --no-cache-dir .
+RUN uv sync --locked --no-dev --no-editable --python /usr/local/bin/python \
+    && uv pip check --python /opt/ainglys-venv/bin/python
 
 FROM base AS production
 
@@ -44,7 +45,7 @@ CMD ["uvicorn", "ai_hub.api:app", "--host", "0.0.0.0", "--port", "8000"]
 
 FROM base AS development
 
-RUN python -m pip install --no-cache-dir '.[dev]' jupyter jupyterlab
+RUN uv sync --locked --extra dev --no-editable --python /usr/local/bin/python
 COPY . .
 
 EXPOSE 8000 8501 8888
