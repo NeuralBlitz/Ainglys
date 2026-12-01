@@ -53,8 +53,8 @@ class RequestQuota:
         if not (1 <= request_limit <= 10000 and 1 <= training_limit <= request_limit):
             raise ValueError("Quota limits are invalid")
         fingerprint = hashlib.sha256(api_key.encode("utf-8")).digest()
-        now = self._clock()
         with self._lock:
+            now = self._clock()
             if self._fingerprint != fingerprint:
                 self._fingerprint = fingerprint
                 self._all_requests.clear()
@@ -101,9 +101,11 @@ class PrincipalRequestQuotas:
         request_limit: int,
         training_limit: int,
     ) -> int | None:
+        if not (1 <= request_limit <= 10000 and 1 <= training_limit <= request_limit):
+            raise ValueError("Quota limits are invalid")
         digest = hashlib.sha256(token.encode("utf-8")).digest()
-        now = self._clock()
         with self._lock:
+            now = self._clock()
             # Keep last-used time on active clients, but do not forgive any
             # requests within the fixed rolling 60-second window.
             stale = [
@@ -117,11 +119,14 @@ class PrincipalRequestQuotas:
                     return WINDOW_SECONDS
                 self._entries[digest] = (RequestQuota(self._clock), now)
             quota, _ = self._entries[digest]
-            self._entries[digest] = (quota, now)
-        return quota.check(
-            token, training=training,
-            request_limit=request_limit, training_limit=training_limit,
-        )
+            # Keep lookup, consumption and last-seen refresh atomic. Sampling
+            # last_seen after consumption prevents expiry of an in-flight window.
+            result = quota.check(
+                token, training=training,
+                request_limit=request_limit, training_limit=training_limit,
+            )
+            self._entries[digest] = (quota, self._clock())
+            return result
 
 
 principal_request_quotas = PrincipalRequestQuotas()
