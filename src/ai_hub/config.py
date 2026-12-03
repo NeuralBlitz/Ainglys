@@ -1,4 +1,6 @@
 import json
+from copy import deepcopy
+import tempfile
 import os
 from pathlib import Path
 from typing import Dict, Any
@@ -20,6 +22,16 @@ DEFAULT_CONFIG = {
 }
 
 
+def _merge(defaults, overrides):
+    result = deepcopy(defaults)
+    for key, value in overrides.items():
+        if isinstance(result.get(key), dict) and isinstance(value, dict):
+            result[key] = _merge(result[key], value)
+        else:
+            result[key] = deepcopy(value)
+    return result
+
+
 class Config:
     def __init__(self, config_path: str = None):
         self.config_path = config_path or self._get_default_config_path()
@@ -31,13 +43,25 @@ class Config:
     def _load_config(self) -> Dict[str, Any]:
         if os.path.exists(self.config_path):
             with open(self.config_path, "r") as f:
-                return {**DEFAULT_CONFIG, **json.load(f)}
-        return DEFAULT_CONFIG.copy()
+                loaded = json.load(f)
+                if not isinstance(loaded, dict):
+                    raise ValueError("Configuration must be an object")
+                return _merge(DEFAULT_CONFIG, loaded)
+        return deepcopy(DEFAULT_CONFIG)
 
     def save(self):
-        os.makedirs(os.path.dirname(self.config_path), exist_ok=True)
-        with open(self.config_path, "w") as f:
-            json.dump(self._config, f, indent=2)
+        path = Path(self.config_path)
+        payload = json.dumps(self._config, indent=2, allow_nan=False)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".config-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     def get(self, key: str, default=None):
         keys = key.split(".")
@@ -51,13 +75,22 @@ class Config:
 
     def set(self, key: str, value: Any):
         keys = key.split(".")
-        config = self._config
+        original = self._config
+        config = deepcopy(original)
+        candidate = config
         for k in keys[:-1]:
             if k not in config:
                 config[k] = {}
+            if not isinstance(config[k], dict):
+                raise ValueError("Configuration path crosses a scalar")
             config = config[k]
-        config[keys[-1]] = value
-        self.save()
+        config[keys[-1]] = deepcopy(value)
+        self._config = candidate
+        try:
+            self.save()
+        except Exception:
+            self._config = original
+            raise
 
 
 # Global config instance
