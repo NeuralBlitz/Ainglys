@@ -39,9 +39,17 @@ class MLEngine:
             return self.model(X.to(self.device))
 
     def evaluate(self, X: torch.Tensor, y: torch.Tensor) -> Dict[str, float]:
+        if X.ndim != 2 or y.ndim != 1 or not X.shape[0] or X.shape[0] != y.shape[0]:
+            raise ValueError("Evaluation requires aligned nonempty samples and labels")
+        if y.dtype != torch.long or not X.is_floating_point() or not torch.isfinite(X).all().item():
+            raise ValueError("Evaluation requires finite features and integer labels")
         self.model.eval()
         with torch.no_grad():
             outputs = self.predict(X)
+            if outputs.ndim != 2 or outputs.shape[0] != y.shape[0] or not torch.isfinite(outputs).all().item():
+                raise ValueError("Invalid classification outputs")
+            if y.min().item() < 0 or y.max().item() >= outputs.shape[1]:
+                raise ValueError("Evaluation labels outside class range")
             _, predicted = torch.max(outputs, 1)
             accuracy = (predicted == y.to(self.device)).sum().item() / y.size(0)
         return {"accuracy": accuracy}
