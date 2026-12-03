@@ -53,19 +53,18 @@ class SaliencyAnalyzer:
         Returns:
             Saliency map as numpy array
         """
-        input_tensor = input_tensor.clone().requires_grad_(True)
-
+        input_tensor = input_tensor.detach().clone().requires_grad_(True)
         output = self.model(input_tensor)
-
+        if output.ndim != 2 or not output.shape[0] or output.shape[0] != input_tensor.shape[0]:
+            raise ValueError("Expected batched classification scores")
         if target_class is None:
-            target_class = output.argmax(dim=1)
-
-        # Compute gradients
-        self.model.zero_grad()
-        output[0, target_class].backward()
-
-        # Get gradients w.r.t. input
-        saliency = input_tensor.grad.data.abs()
+            targets = output.argmax(dim=1)
+        else:
+            if type(target_class) is not int or not 0 <= target_class < output.shape[1]:
+                raise ValueError("Invalid attribution class")
+            targets = torch.full((output.shape[0],), target_class, dtype=torch.long, device=output.device)
+        scores = output.gather(1, targets[:, None]).sum()
+        saliency = torch.autograd.grad(scores, input_tensor)[0].abs()
 
         # Take max over channels for image data
         if len(saliency.shape) == 4:  # B, C, H, W
