@@ -9,6 +9,8 @@ Provides Git-like versioning for datasets with safe, non-pickle snapshots:
 """
 
 import hashlib
+import os
+import tempfile
 import json
 import re
 from uuid import uuid4
@@ -102,8 +104,16 @@ class DatasetRepository:
             "branches": self.branches,
             "current_branch": self.current_branch,
         }
-        with open(index_file, "w") as f:
-            json.dump(data, f, indent=2)
+        payload = json.dumps(data, indent=2, allow_nan=False)
+        fd, temporary = tempfile.mkstemp(prefix=".index-", dir=self.repo_path)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temporary, index_file)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     def _compute_checksum(self, data_path: Path) -> str:
         """Compute checksum of dataset."""
@@ -192,10 +202,17 @@ class DatasetRepository:
             data_file=data_file,
         )
 
+        previous_branches = self.branches.copy()
         self.versions[version_id] = version
         self.branches[self.current_branch] = version_id
 
-        self._save_index()
+        try:
+            self._save_index()
+        except Exception:
+            self.versions.pop(version_id, None)
+            self.branches = previous_branches
+            data_path.unlink(missing_ok=True)
+            raise
 
         print(f"✅ Committed {name} version {version_id}")
         print(f"   Samples: {num_samples}, Features: {len(features)}")

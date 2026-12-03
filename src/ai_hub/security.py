@@ -4,7 +4,7 @@ Security & Authentication for AI Hub API
 Adds OAuth2, JWT tokens, and API key authentication.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, List
 from functools import wraps
 import hashlib
@@ -91,7 +91,13 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
+        if not isinstance(plain_password, str) or not isinstance(hashed_password, str):
+            return False
+        if len(plain_password) > 4096 or len(hashed_password) > 256:
+            return False
         method, count, salt_hex, digest_hex = hashed_password.split("$", 3)
+        if len(salt_hex) != 32 or len(digest_hex) != 64:
+            return False
         if method != "pbkdf2_sha256":
             return False
         iterations = int(count)
@@ -115,7 +121,7 @@ def get_user(db, username: str) -> Optional[UserInDB]:
 def authenticate_user(db, username: str, password: str) -> Optional[UserInDB]:
     """Authenticate user credentials."""
     user = get_user(db, username)
-    if not user:
+    if not user or user.disabled:
         return None
     if not verify_password(password, user.hashed_password):
         return None
@@ -126,10 +132,10 @@ def create_access_token(data: Dict, expires_delta: Optional[timedelta] = None) -
     """Create JWT access token."""
     to_encode = data.copy()
 
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    duration = expires_delta if expires_delta is not None else timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    if duration <= timedelta(0) or duration > timedelta(hours=24):
+        raise ValueError("Invalid access token lifetime")
+    expire = datetime.now(timezone.utc) + duration
 
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, _jwt_secret(), algorithm=ALGORITHM)
@@ -139,11 +145,14 @@ def create_access_token(data: Dict, expires_delta: Optional[timedelta] = None) -
 def verify_token(token: str) -> TokenData:
     """Verify JWT token."""
     try:
-        payload = jwt.decode(token, _jwt_secret(), algorithms=[ALGORITHM])
+        payload = jwt.decode(token, _jwt_secret(), algorithms=[ALGORITHM],
+                             options={"require": ["exp", "sub"]})
         username: str = payload.get("sub")
         scopes: List[str] = payload.get("scopes", [])
 
-        if username is None:
+        if (not isinstance(username, str) or not username.strip() or len(username) > 256
+                or not isinstance(scopes, list) or len(scopes) > 64
+                or any(not isinstance(s, str) or not s or len(s) > 128 for s in scopes)):
             raise HTTPException(
                 status_code=401, detail="Invalid authentication credentials"
             )

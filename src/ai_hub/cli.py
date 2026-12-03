@@ -62,15 +62,15 @@ def web():
 @web.command("start")
 @click.option("--port", default=8501, help="Port to run Streamlit on")
 @click.option("--api-url", default="http://localhost:8000", help="API base URL")
-def start_web(port, api_url):
+@click.option("--host", default="127.0.0.1", help="Web bind address; opt in to external exposure")
+def start_web(port, api_url, host):
     """Start the web interface."""
-    import streamlit.webview as webview
     import os
 
     console.print(f"[bold green]Starting web interface on port {port}...[/bold green]")
     console.print(f"[blue]API URL: {api_url}[/blue]")
 
-    os.environ["API_BASE_URL"] = api_url
+    os.environ["AI_HUB_API_URL"] = api_url
 
     import subprocess
 
@@ -78,12 +78,13 @@ def start_web(port, api_url):
         [
             "streamlit",
             "run",
-            "src/ai_hub/web.py",
+            str(Path(__file__).with_name("web.py")),
             "--server.port",
             str(port),
             "--server.address",
-            "0.0.0.0",
-        ]
+            host,
+        ],
+        check=True,
     )
 
 
@@ -338,7 +339,7 @@ def list_models():
 
 @api.command("start")
 @click.option("--port", default=8000, help="Port to run API on")
-@click.option("--host", default="0.0.0.0", help="Host to bind API to")
+@click.option("--host", default="127.0.0.1", help="Host to bind API to")
 @click.option("--reload/--no-reload", default=False, help="Enable auto-reload")
 def start_api(port, host, reload):
     """Start the API server."""
@@ -768,6 +769,11 @@ def launch_dashboard():
     console.print(
         "\n[bold green]✅ Dashboard available via API at /dashboard[/bold green]"
     )
+
+
+from .job_cli import jobs as job_commands
+
+cli.add_command(job_commands)
 
 
 def main():

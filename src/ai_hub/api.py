@@ -14,10 +14,12 @@ from .supervised import SupervisedTrainRequest, stratified_holdout_indices
 from .api_auth import require_api_key, validate_model_name
 from .body_limit import RequestBodyLimit
 from .job_ledger import JobLedger, JobCapacityError, JobConflictError, JobStoreError
+from .http_security import APIResponseSecurity
 from pathlib import Path
 
 app = FastAPI(title="AI Hub API", version="0.1.0")
 app.add_middleware(RequestBodyLimit)
+app.add_middleware(APIResponseSecurity)
 logger = logging.getLogger(__name__)
 _training_lock = threading.Lock()
 
@@ -88,6 +90,8 @@ def submit_job(
     ),
 ):
     """Durably admit a synthetic-training job without starting execution."""
+    if len(request.headers.getlist("Idempotency-Key")) != 1:
+        raise HTTPException(status_code=422, detail="Exactly one Idempotency-Key is required")
     ledger = _job_ledger()
     try:
         job = ledger.submit(
@@ -95,6 +99,8 @@ def submit_job(
             {"kind": "synthetic_train", **spec.model_dump(mode="json")},
             request_key=request_key,
         )
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid job submission")
     except JobConflictError:
         raise HTTPException(status_code=409, detail="Idempotency key conflicts with existing job")
     except JobCapacityError:
@@ -157,8 +163,8 @@ class PredictRequest(BaseModel):
             raise ValueError("data must contain 1-256 rows of 1-512 features")
         if len({len(row) for row in value}) != 1:
             raise ValueError("every row must contain the same number of features")
-        if any(not math.isfinite(entry) for row in value for entry in row):
-            raise ValueError("prediction features must be finite")
+        if any(not math.isfinite(entry) or abs(entry) > 1_000_000 for row in value for entry in row):
+            raise ValueError("prediction features must be finite and within +/-1e6")
         return value
 
 
@@ -180,14 +186,26 @@ def _model_artifacts(model_name: str):
     return model_path, metadata_path
 
 
+def _unique_metadata_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate metadata field")
+        result[key] = value
+    return result
+
+
 def _load_model_metadata(name: str, metadata_path: Path) -> dict:
     if not metadata_path.is_file():
         raise HTTPException(status_code=404, detail="Model metadata not found")
     if metadata_path.stat().st_size > _MAX_METADATA_BYTES:
         raise HTTPException(status_code=422, detail="Model metadata exceeds allowed size")
     try:
-        with metadata_path.open(encoding="utf-8") as source:
-            metadata = json.load(source)
+        with metadata_path.open("rb") as source:
+            raw = source.read(_MAX_METADATA_BYTES + 1)
+        if len(raw) > _MAX_METADATA_BYTES:
+            raise ValueError("Model metadata exceeds allowed size")
+        metadata = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_metadata_fields)
         if not isinstance(metadata, dict) or any(
             key not in metadata for key in ("input_dim", "hidden_dim", "output_dim")
         ):
@@ -201,7 +219,7 @@ def _load_model_metadata(name: str, metadata_path: Path) -> dict:
             "hidden_dim": request.hidden_dim,
             "output_dim": request.output_dim,
         }
-    except (ValueError, TypeError, json.JSONDecodeError, ValidationError):
+    except (ValueError, TypeError, RecursionError, OSError, ValidationError):
         raise HTTPException(status_code=422, detail="Invalid model metadata")
 
 

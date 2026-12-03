@@ -5,6 +5,9 @@ Supports MLflow and Weights & Biases for comprehensive experiment management.
 """
 
 import json
+import math
+import re
+from uuid import uuid4
 import time
 from datetime import datetime
 from pathlib import Path
@@ -54,6 +57,8 @@ class ExperimentTracker:
         use_wandb: bool = False,
         local_dir: str = "experiments",
     ):
+        if not isinstance(experiment_name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", experiment_name):
+            raise ValueError("Invalid experiment name")
         self.experiment_name = experiment_name
         self.tracking_uri = tracking_uri
         self.use_mlflow = use_mlflow
@@ -98,7 +103,9 @@ class ExperimentTracker:
         self, run_name: Optional[str] = None, tags: Optional[List[str]] = None
     ):
         """Start a new experiment run."""
-        run_id = f"{self.experiment_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        if self.active_run is not None:
+            raise RuntimeError("An experiment run is already active")
+        run_id = f"{self.experiment_name}_{uuid4().hex}"
 
         self.active_run = ExperimentRun(
             run_id=run_id,
@@ -155,6 +162,10 @@ class ExperimentTracker:
         if self.active_run is None:
             raise RuntimeError("No active run. Call start_run() first.")
 
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError("Metric must be a finite number")
+        if step is not None and (type(step) is not int or step < 0):
+            raise ValueError("Metric step must be a non-negative integer")
         if key not in self.active_run.metrics:
             self.active_run.metrics[key] = []
 
@@ -204,6 +215,10 @@ class ExperimentTracker:
 
     def log_model(self, model: nn.Module, model_name: str):
         """Log a PyTorch model."""
+        if self.active_run is None:
+            raise RuntimeError("No active run")
+        if not isinstance(model_name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", model_name):
+            raise ValueError("Invalid model name")
         # Save locally
         model_dir = self.local_dir / self.active_run.run_id / "models"
         model_dir.mkdir(parents=True, exist_ok=True)

@@ -11,6 +11,19 @@ from .supervised import SupervisedTrainRequest
 MAX_UPLOAD_BYTES = 1_000_000
 
 
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate dataset JSON field")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError("Dataset JSON numbers must be finite")
+
+
 def parse_supervised_upload(contents: bytes) -> SupervisedTrainRequest:
     """Safely parse a small JSON file using exactly the API training schema.
 
@@ -21,12 +34,13 @@ def parse_supervised_upload(contents: bytes) -> SupervisedTrainRequest:
     if not contents or len(contents) > MAX_UPLOAD_BYTES:
         raise ValueError("Dataset JSON must be between 1 byte and 1 MB")
     try:
-        parsed = json.loads(contents.decode("utf-8"))
+        parsed = json.loads(contents.decode("utf-8"), object_pairs_hook=_unique_fields,
+                            parse_constant=_reject_constant)
         if not isinstance(parsed, dict):
             raise ValueError("Dataset JSON must be an object")
         return SupervisedTrainRequest.model_validate(parsed)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
-        raise ValueError(f"Invalid supervised dataset: {exc}") from exc
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("Invalid supervised dataset JSON or schema") from exc
 
 
 def safe_training_api_base(url: str) -> str:
@@ -35,6 +49,8 @@ def safe_training_api_base(url: str) -> str:
         raise ValueError("API URL must be a string")
     value = url.rstrip("/")
     parsed = urlsplit(value)
+    # Accessing port rejects malformed and out-of-range port declarations.
+    parsed.port
     if (parsed.scheme not in {"https", "http"} or not parsed.hostname
             or parsed.username or parsed.password or parsed.query or parsed.fragment
             or parsed.path not in {"", "/"}):

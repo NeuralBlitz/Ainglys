@@ -4,6 +4,7 @@ import re
 
 from fastapi import HTTPException, Request, Security
 
+from .auth_audit import record_decision
 from .request_quota import request_quota, principal_request_quotas
 from .persistent_quota import PersistentRequestQuota, QuotaStoreError
 from .api_principals import authenticate, required_scope, IdentityConfigError
@@ -17,14 +18,19 @@ def require_api_key(
     request: Request, provided: str | None = Security(_api_key_header)
 ) -> None:
     """Authenticate, authorize route scope, then consume a quota slot for the authenticated identity."""
+    if len(request.headers.getlist("X-API-Key")) > 1:
+        raise HTTPException(status_code=401, detail="Invalid API key",
+                            headers={"WWW-Authenticate": "APIKey"})
     try:
         principal = authenticate(provided)
     except IdentityConfigError:
+        record_decision("error", "identity_configuration")
         raise HTTPException(
             status_code=503, detail="API identity configuration is invalid"
         )
 
     if principal is None:
+        record_decision("denied", "invalid_credential")
         raise HTTPException(
             status_code=401,
             detail="Invalid API key",
@@ -33,10 +39,12 @@ def require_api_key(
 
     path = request.url.path
     if principal.legacy and (path == "/jobs" or path.startswith("/jobs/")):
+        record_decision("denied", "scoped_credentials_required", client_id=principal.client_id)
         raise HTTPException(status_code=403, detail="Scoped credentials required for job management")
 
     required = required_scope(request.method, path)
     if required is None or required not in principal.scopes:
+        record_decision("denied", "insufficient_scope", client_id=principal.client_id, scope=required)
         raise HTTPException(status_code=403, detail="Insufficient API permissions")
 
     try:
@@ -45,6 +53,7 @@ def require_api_key(
         if not (1 <= training_limit <= request_limit <= 10000):
             raise ValueError("quota settings out of range")
     except ValueError:
+        record_decision("error", "quota_configuration", client_id=principal.client_id, scope=required)
         raise HTTPException(status_code=503, detail="API quota configuration is invalid")
 
     training = required == "train" and path in {"/train", "/train/supervised", "/jobs"}
@@ -58,6 +67,7 @@ def require_api_key(
                 request_limit=request_limit, training_limit=training_limit,
             )
         except QuotaStoreError:
+            record_decision("error", "quota_store", client_id=principal.client_id, scope=required)
             raise HTTPException(
                 status_code=503, detail="API quota store is unavailable"
             )
@@ -74,6 +84,7 @@ def require_api_key(
             request_limit=request_limit, training_limit=training_limit,
         )
     if wait is not None:
+        record_decision("denied", "quota_exceeded", client_id=principal.client_id, scope=required)
         raise HTTPException(
             status_code=429,
             detail="API request quota exceeded",
@@ -81,6 +92,7 @@ def require_api_key(
         )
     # Record only the public client identifier, never the raw API token.
     request.state.api_client_id = principal.client_id
+    record_decision("allowed", "admitted", client_id=principal.client_id, scope=required)
 
 
 def validate_model_name(name: str) -> str:

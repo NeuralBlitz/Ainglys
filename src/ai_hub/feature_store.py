@@ -24,7 +24,7 @@ import json
 import hashlib
 from datetime import datetime
 from collections import defaultdict
-import pickle
+import re
 
 
 @dataclass
@@ -136,6 +136,13 @@ class FeatureStore:
 
         self._load_metadata()
 
+    @staticmethod
+    def _validate_identity(name, version=None):
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
+            raise ValueError("Invalid feature name")
+        if version is not None and (not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,63}", version) or ".." in version):
+            raise ValueError("Invalid feature version")
+
     def _load_metadata(self):
         """Load existing metadata from storage."""
         metadata_file = self.storage_path / "metadata.json"
@@ -191,12 +198,21 @@ class FeatureStore:
         Returns:
             FeatureMetadata for registered feature
         """
+        self._validate_identity(name, version)
         # Convert to DataFrame
         if isinstance(data, (np.ndarray, list)):
             data = pd.Series(data)
         if isinstance(entity_ids, (np.ndarray, list)):
             entity_ids = pd.Series(entity_ids)
 
+        if not isinstance(data, pd.Series) or not isinstance(entity_ids, pd.Series):
+            raise ValueError("Expected one-dimensional feature and entity sequences")
+        if len(data) != len(entity_ids) or not len(data):
+            raise ValueError("Feature and entity lengths must match and be nonempty")
+        if entity_ids.isna().any() or not entity_ids.is_unique:
+            raise ValueError("Entity identifiers must be non-null and unique")
+        data = data.reset_index(drop=True)
+        entity_ids = entity_ids.reset_index(drop=True)
         df = pd.DataFrame(
             {"entity_id": entity_ids, "value": data, "timestamp": datetime.now()}
         )
@@ -249,8 +265,10 @@ class FeatureStore:
         Returns:
             DataFrame with feature data
         """
+        self._validate_identity(name, version)
         if version is None:
             version = self.metadata[name].version
+        self._validate_identity(name, version)
 
         feature_path = self.storage_path / f"{name}_{version}.parquet"
         if not feature_path.exists():
@@ -428,15 +446,17 @@ class FeatureStore:
             name: Feature name
             version: Specific version (all if None)
         """
-        if version:
+        self._validate_identity(name, version)
+        if version is not None:
             feature_path = self.storage_path / f"{name}_{version}.parquet"
             if feature_path.exists():
                 feature_path.unlink()
             print(f"Deleted feature '{name}' v{version}")
         else:
             # Delete all versions
-            for file in self.storage_path.glob(f"{name}_*.parquet"):
-                file.unlink()
+            for file in self.storage_path.glob("*.parquet"):
+                if file.stem.rpartition("_")[0] == name:
+                    file.unlink()
             if name in self.metadata:
                 del self.metadata[name]
             self._save_metadata()
