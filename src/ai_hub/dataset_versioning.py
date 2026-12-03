@@ -280,11 +280,20 @@ class DatasetRepository:
 
     def create_branch(self, branch_name: str, from_version: Optional[str] = None):
         """Create a new branch."""
+        if not isinstance(branch_name, str) or not _SAFE_DATASET_NAME.fullmatch(branch_name):
+            raise ValueError("Invalid branch name")
+        if branch_name == self.current_branch or branch_name in self.branches:
+            raise ValueError("Branch already exists")
         if from_version is None:
             from_version = self.branches.get(self.current_branch)
-
+        if from_version is not None and from_version not in self.versions:
+            raise ValueError("Unknown branch base version")
         self.branches[branch_name] = from_version
-        self._save_index()
+        try:
+            self._save_index()
+        except Exception:
+            del self.branches[branch_name]
+            raise
 
         print(f"✅ Created branch '{branch_name}' from {from_version or 'scratch'}")
 
@@ -293,8 +302,13 @@ class DatasetRepository:
         if branch_name not in self.branches:
             raise ValueError(f"Branch {branch_name} not found")
 
+        previous = self.current_branch
         self.current_branch = branch_name
-        self._save_index()
+        try:
+            self._save_index()
+        except Exception:
+            self.current_branch = previous
+            raise
 
         print(f"✅ Switched to branch '{branch_name}'")
 
