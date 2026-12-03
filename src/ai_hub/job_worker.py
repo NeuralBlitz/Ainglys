@@ -6,6 +6,7 @@ artifacts are published and no user-controlled command is executed.
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -51,13 +52,14 @@ def run_claim(ledger: JobLedger, claim: Claim, *, timeout_seconds: int = 60) -> 
         return False
     deadline = time.monotonic() + timeout_seconds
     outcome = "failed"
+    result = None
     try:
         with tempfile.TemporaryDirectory(prefix="ainglys-job-") as directory:
-            with tempfile.TemporaryFile() as source:
+            with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as output:
                 source.write(json.dumps(claim.job.spec, allow_nan=False).encode("utf-8"))
                 source.seek(0)
                 child = subprocess.Popen(
-                    _task_command(), stdin=source, stdout=subprocess.DEVNULL,
+                    _task_command(), stdin=source, stdout=output,
                     stderr=subprocess.DEVNULL, cwd=directory,
                     env=_child_environment(directory),
                 )
@@ -77,7 +79,19 @@ def run_claim(ledger: JobLedger, claim: Claim, *, timeout_seconds: int = 60) -> 
                         except subprocess.TimeoutExpired:
                             continue
                         if time.monotonic() <= deadline and code == 0:
-                            outcome = "succeeded"
+                            output.seek(0)
+                            try:
+                                raw = output.read(4097)
+                                parsed = json.loads(raw)
+                                if (len(raw) <= 4096 and type(parsed) is dict
+                                        and set(parsed) == {"final_loss", "epochs"}
+                                        and type(parsed["epochs"]) is int and 1 <= parsed["epochs"] <= 20
+                                        and type(parsed["final_loss"]) in (int, float)
+                                        and math.isfinite(parsed["final_loss"])):
+                                    result = parsed
+                                    outcome = "succeeded"
+                            except (ValueError, OverflowError, RecursionError):
+                                pass
                         break
                 finally:
                     if child.poll() is None:
@@ -85,7 +99,7 @@ def run_claim(ledger: JobLedger, claim: Claim, *, timeout_seconds: int = 60) -> 
                     child.wait()
     except OSError:
         outcome = "failed"
-    return ledger.finish(job_id, token, outcome)
+    return ledger.finish(job_id, token, outcome, result=result if outcome == "succeeded" else None)
 
 
 def _task() -> int:
@@ -110,7 +124,10 @@ def _task() -> int:
     x = torch.randn(1000, request.input_dim)
     y = torch.randint(0, request.output_dim, (1000,))
     result = candidate.train(x, y, request.epochs, learning_rate=request.learning_rate)
-    return 0 if math.isfinite(result["final_loss"]) else 1
+    if not math.isfinite(result["final_loss"]):
+        return 1
+    print(json.dumps({"final_loss": result["final_loss"], "epochs": request.epochs}, allow_nan=False))
+    return 0
 
 
 if __name__ == "__main__":
