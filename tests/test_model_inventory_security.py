@@ -118,3 +118,18 @@ def test_delete_regular_model_and_metadata(model_api):
     assert response.json()["status"] == "deleted"
     assert not model.exists()
     assert not sidecar.exists()
+
+
+@pytest.mark.parametrize("bad", [
+    b'{"input_dim":1,"input_dim":2,"hidden_dim":3,"output_dim":2}',
+    b'{"input_dim":1,"hidden_dim":3,"output_dim":2,"extra":' + b'['*2000 + b']'*2000 + b'}',
+    b'\xff',
+])
+def test_ambiguous_or_recursive_metadata_never_crashes_inventory(model_api, bad):
+    directory, client = model_api
+    (directory / "safe.pt").write_bytes(b"dummy")
+    (directory / "safe.json").write_bytes(bad)
+    response = client.get("/models")
+    assert response.status_code == 200
+    assert "metadata" not in response.json()["models"][0]
+    assert client.post("/load/safe").status_code == 422
