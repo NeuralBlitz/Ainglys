@@ -63,9 +63,9 @@ class RequestQuota:
             self._prune(self._training_requests, now)
             blocked = []
             if len(self._all_requests) >= request_limit:
-                blocked.append(self._all_requests[0] + WINDOW_SECONDS - now)
+                blocked.append(self._all_requests[len(self._all_requests) - request_limit] + WINDOW_SECONDS - now)
             if training and len(self._training_requests) >= training_limit:
-                blocked.append(self._training_requests[0] + WINDOW_SECONDS - now)
+                blocked.append(self._training_requests[len(self._training_requests) - training_limit] + WINDOW_SECONDS - now)
             if blocked:
                 return max(1, math.ceil(max(blocked)))
             self._all_requests.append(now)
