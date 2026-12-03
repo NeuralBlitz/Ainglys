@@ -207,15 +207,23 @@ class ArchitectureVisualizer:
             if len(list(module.children())) == 0:  # Leaf modules only
                 hooks.append(module.register_forward_hook(hook_fn))
 
-        # Forward pass to collect info
+        # Preserve all module modes, avoid RNG use and do not update batch norm.
+        modes = [(module, module.training) for module in model.modules()]
+        parameter = next(model.parameters(), None)
+        buffer = next(model.buffers(), None)
+        reference = parameter if parameter is not None else buffer
+        kwargs = {"device": reference.device, "dtype": reference.dtype} if reference is not None and reference.is_floating_point() else {}
         try:
-            dummy_input = torch.randn(*input_shape)
-            model(dummy_input)
-        except:
-            pass
+            model.eval()
+            with torch.no_grad():
+                model(torch.zeros(input_shape, **kwargs))
+        except Exception:
+            return None
         finally:
             for hook in hooks:
                 hook.remove()
+            for module, mode in modes:
+                module.training = mode
 
         if not layer_info:
             return None
