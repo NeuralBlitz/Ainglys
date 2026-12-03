@@ -770,6 +770,11 @@ def launch_dashboard():
     )
 
 
+from .job_cli import jobs as job_commands
+
+cli.add_command(job_commands)
+
+
 def main():
     cli()
 
