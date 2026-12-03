@@ -78,10 +78,11 @@ request_quota = RequestQuota()
 
 
 class PrincipalRequestQuotas:
-    """Separate process-local windows for up to 32 configured client tokens.
+    """Separate process-local windows for up to 32 configured client IDs.
 
     Stale entries expire; never evict an active quota merely to admit another
-    credential, which could let rotating identities bypass rate limits.
+    identity, which could let identity churn bypass rate limits.
+    Credential rotation for a stable client ID retains its active budget.
     """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic):
@@ -95,7 +96,7 @@ class PrincipalRequestQuotas:
 
     def check(
         self,
-        token: str,
+        client_id: str,
         *,
         training: bool,
         request_limit: int,
@@ -103,7 +104,7 @@ class PrincipalRequestQuotas:
     ) -> int | None:
         if not (1 <= request_limit <= 10000 and 1 <= training_limit <= request_limit):
             raise ValueError("Quota limits are invalid")
-        digest = hashlib.sha256(token.encode("utf-8")).digest()
+        digest = hashlib.sha256(client_id.encode("utf-8")).digest()
         with self._lock:
             now = self._clock()
             # Keep last-used time on active clients, but do not forgive any
@@ -122,7 +123,7 @@ class PrincipalRequestQuotas:
             # Keep lookup, consumption and last-seen refresh atomic. Sampling
             # last_seen after consumption prevents expiry of an in-flight window.
             result = quota.check(
-                token, training=training,
+                client_id, training=training,
                 request_limit=request_limit, training_limit=training_limit,
             )
             self._entries[digest] = (quota, self._clock())
