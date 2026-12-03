@@ -294,11 +294,13 @@ class ExperimentToPaper:
 
         run = runs[-1]  # Use most recent run
         if run_id:
-            run = next((r for r in runs if r.run_id == run_id), run)
+            run = next((r for r in runs if r.run_id == run_id), None)
+            if run is None:
+                raise ValueError("Requested experiment run not found")
 
         # Create paper
         paper = PaperGenerator(
-            title=f"{experiment_name}: A Novel Approach",
+            title=f"{experiment_name}: Experiment Report",
             authors=["Anonymous Author"],
             project_name=experiment_name,
         )
@@ -306,7 +308,7 @@ class ExperimentToPaper:
         # Add sections
         paper.add_introduction(
             f"In this work, we investigate {experiment_name} for machine learning tasks. "
-            "Our approach addresses key challenges in the field."
+            "The report records the supplied run; its claims require independent validation."
         )
 
         # Add methodology with hyperparameters
@@ -317,12 +319,7 @@ class ExperimentToPaper:
 
         paper.add_methodology(
             mathematical_formulation=params_str,
-            algorithm_steps=[
-                "Initialize model parameters",
-                "For each epoch, process training data",
-                "Update parameters using gradient descent",
-                "Evaluate on validation set",
-            ],
+            algorithm_steps=["Training procedure not recorded; supply the actual protocol."],
         )
 
         # Add experiments
