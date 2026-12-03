@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 import torch
 import torch.nn as nn
 from typing import Dict, Any, Optional
@@ -49,5 +50,17 @@ class MLEngine:
         torch.save(self.model.state_dict(), path)
 
     def load(self, path: str):
-        self.model.load_state_dict(torch.load(path, map_location=self.device, weights_only=True))
+        state = torch.load(path, map_location=self.device, weights_only=True)
+        expected = self.model.state_dict()
+        if not isinstance(state, Mapping) or set(state) != set(expected):
+            raise ValueError("Model state keys do not match architecture")
+        # Validate all tensors before mutating the active model.
+        for name, target in expected.items():
+            value = state[name]
+            if (type(value) is not torch.Tensor or value.shape != target.shape
+                    or value.dtype != target.dtype or value.layout != torch.strided):
+                raise ValueError("Model state tensor does not match architecture")
+            if not torch.isfinite(value).all().item():
+                raise ValueError("Model state contains nonfinite values")
+        self.model.load_state_dict(state, strict=True)
         self.is_trained = True
