@@ -6,7 +6,14 @@ This API persists bounded synthetic-training job specifications and exposes owne
 
 Configure a scoped API-key registry (see [SCOPED_API_KEYS.md](SCOPED_API_KEYS.md)). Set `AI_HUB_JOB_DB` to an absolute SQLite filename in an existing private directory owned by the service account (directory mode 0700 on POSIX). Keep it separate from model storage and the quota database. A trusted local filesystem is required.
 
-Without this variable, authenticated and authorized job operations return 503. Invalid or unavailable storage also returns 503. The legacy shared-key mode is denied access to these routes (403), even when the job database is configured. The default Compose deployment does not enable job admission or mount a job database; a deployment operator must explicitly configure private persistent storage before enabling it.
+Without this variable, authenticated and authorized job operations return 503. Invalid or unavailable storage also returns 503. The legacy shared-key mode is denied access to these routes (403), even when the job database is configured. The default Compose deployment does not enable job admission. The optional overlay configures a dedicated named volume and requires scoped credentials. Set the base API key and scoped registry securely, then use:
+
+```sh
+docker compose -f docker-compose.yml -f compose.jobs.yml config --quiet
+docker compose -f docker-compose.yml -f compose.jobs.yml up --build -d
+```
+
+Keep the named job volume across container recreation. This overlay does not start a worker.
 
 ## Routes
 
