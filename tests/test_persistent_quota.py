@@ -13,19 +13,35 @@ from ai_hub.persistent_quota import PersistentRequestQuota, QuotaStoreError, MAX
 from ai_hub.request_quota import request_quota, principal_request_quotas
 
 
-def consume(path):
+def consume(args):
+    path, training = args
     # Each spawned worker creates a separate connection and quota instance.
     return PersistentRequestQuota(path, clock=lambda: 100.0).check(
-        "scoped:reader", training=True, request_limit=5, training_limit=3
+        "scoped:reader", training=training, request_limit=100, training_limit=37
     )
 
 
-def test_independent_processes_share_atomic_budget(tmp_path):
+@pytest.mark.parametrize("training,expected", [(True, 37), (False, 100)])
+def test_independent_processes_share_atomic_budget(tmp_path, training, expected):
     path = str(tmp_path / "quota.sqlite3")
     with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
-        results = list(pool.map(consume, [path] * 12))
-    assert results.count(None) == 3
-    assert results.count(60) == 9
+        results = list(pool.map(consume, [(path, training)] * 256))
+    assert results.count(None) == expected
+    assert results.count(60) == 256 - expected
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM quota_events").fetchone()[0] == expected
+
+
+def test_mixed_training_and_general_budget(tmp_path):
+    quota = PersistentRequestQuota(str(tmp_path / "quota.sqlite3"), lambda: 100.0)
+    limits = dict(request_limit=5, training_limit=2)
+    assert quota.check("scoped:a", training=True, **limits) is None
+    assert quota.check("scoped:a", training=True, **limits) is None
+    assert quota.check("scoped:a", training=True, **limits) == 60
+    for _ in range(3):
+        assert quota.check("scoped:a", training=False, **limits) is None
+    assert quota.check("scoped:a", training=False, **limits) == 60
+    assert quota.check("scoped:b", training=True, **limits) is None
 
 
 def test_restart_expiry_and_lowered_limits(tmp_path):
