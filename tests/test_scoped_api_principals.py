@@ -208,3 +208,35 @@ def test_token_sha256_requires_minimum_key_length():
     with pytest.raises(ValueError):
         token_sha256("short")
     assert token_sha256(READER_KEY) == hashlib.sha256(READER_KEY.encode()).hexdigest()
+
+
+def test_quota_pool_does_not_evict_window_started_after_lookup():
+    # Simulate a scheduling delay between pool lookup and quota consumption.
+    # The request at t=159 must remain counted when another client arrives
+    # at t=160, even though the original lookup took place at t=100.
+    times = iter([100.0, 159.0, 159.0, 160.0, 160.0, 160.0,
+                  160.0, 160.0, 160.0])
+    pool = PrincipalRequestQuotas(lambda: next(times))
+    limits = dict(training=False, request_limit=1, training_limit=1)
+    assert pool.check(READER_KEY, **limits) is None
+    assert pool.check(READER_TWO_KEY, **limits) is None
+    assert pool.check(READER_KEY, **limits) == 59
+
+
+def test_quota_pool_capacity_does_not_evict_active_clients():
+    clock = FakeClock()
+    pool = PrincipalRequestQuotas(clock)
+    limits = dict(training=False, request_limit=1, training_limit=1)
+    for i in range(32):
+        assert pool.check(f"client-{i}", **limits) is None
+    assert pool.check("overflow-client", **limits) == 60
+    assert pool.check("client-0", **limits) == 60
+    clock.now += 60
+    assert pool.check("overflow-client", **limits) is None
+
+
+def test_invalid_quota_settings_do_not_allocate_pool_entries():
+    pool = PrincipalRequestQuotas(FakeClock())
+    with pytest.raises(ValueError):
+        pool.check(READER_KEY, training=False, request_limit=0, training_limit=1)
+    assert not pool._entries
