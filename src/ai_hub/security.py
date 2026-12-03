@@ -233,13 +233,14 @@ def check_scope(required_scope: str):
 
 
 def require_role(required_role: str):
-    """Decorator to require specific role."""
+    """Decorator to require a recognized role, failing closed on bad policy."""
+    role_hierarchy = {"user": 1, "researcher": 2, "admin": 3}
+    if required_role not in role_hierarchy:
+        raise ValueError("Unknown required role")
 
     async def role_checker(current_user: User = Depends(get_current_active_user)):
-        role_hierarchy = {"user": 1, "researcher": 2, "admin": 3}
-
         user_level = role_hierarchy.get(current_user.role, 0)
-        required_level = role_hierarchy.get(required_role, 0)
+        required_level = role_hierarchy[required_role]
 
         if user_level < required_level:
             raise HTTPException(
