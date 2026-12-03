@@ -71,6 +71,10 @@ Thumbs.db
 *.keystore
 *.sqlite
 *.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+quota-state/
 id_rsa*
 id_ed25519*
 .ssh/
