@@ -20,6 +20,8 @@ import uuid
 
 MAX_ACTIVE_JOBS = 128
 MAX_OWNER_JOBS = 8
+MAX_RUNNING_JOBS = 4
+MAX_RUNNING_PER_OWNER = 1
 MAX_RECORDS = 4096
 MAX_SPEC_BYTES = 65536
 MAX_RESULT_BYTES = 65536
@@ -225,8 +227,17 @@ class JobLedger:
         self._identity(worker)
         self._lease(lease_seconds)
         with self._transaction() as (db, now):
-            row = db.execute("SELECT * FROM jobs WHERE state='queued' "
-                             "ORDER BY created,id LIMIT 1").fetchone()
+            running = db.execute("SELECT COUNT(*) FROM jobs WHERE state='running'").fetchone()[0]
+            if running >= MAX_RUNNING_JOBS:
+                return None
+            if db.execute("SELECT 1 FROM jobs WHERE state='running' AND worker=? LIMIT 1",
+                          (worker,)).fetchone():
+                return None
+            row = db.execute(
+                "SELECT q.* FROM jobs AS q WHERE q.state='queued' AND "
+                "(SELECT COUNT(*) FROM jobs AS r WHERE r.state='running' AND r.owner=q.owner) < ? "
+                "ORDER BY q.created,q.id LIMIT 1", (MAX_RUNNING_PER_OWNER,)
+            ).fetchone()
             if not row:
                 return None
             token = secrets.token_hex(32)

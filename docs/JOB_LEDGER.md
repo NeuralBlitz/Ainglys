@@ -27,6 +27,7 @@ Trusted callers may supply `request_key` to `submit(owner, spec, request_key=...
 ## Bounds and operations
 
 - 128 active jobs globally; 8 active jobs per owner; 4096 records total.
+- At most four live running claims globally, one per owner and one per worker ID. A saturated owner is skipped when selecting queued work. These limits govern ledger claims, not actual CPU/memory usage or processes that outlive an expired lease.
 - JSON specification at most 64 KiB; leases 1–300 seconds.
 - Explicit trusted retention pruning removes terminal records at least one hour old, never active jobs.
 - Database errors or observed wall-clock rollback stop admission rather than allowing unsafe state changes.
