@@ -25,6 +25,8 @@ Tokens are transmitted in the existing `X-API-Key` header. They must be treated 
 | `train` | `POST /train`, `POST /train/supervised` |
 | `models:write` | `POST /save`, `POST /load/{model_name}`, `DELETE /models/{model_name}` |
 
+The opt-in [job management API](JOB_API.md) additionally uses `read` for owner-scoped listing/status and `train` for submission/cancellation. It rejects legacy shared-key credentials.
+
 Access without the required scope returns **403**. Missing/invalid credentials return **401**. Invalid registry configuration returns **503**. Protected endpoints not in the scope policy are denied by default until their access requirements are explicitly defined.
 
 Quota windows are isolated by stable client ID: by default 600 requests per minute and 60 training operations per minute per configured client. A client that exhausts a budget receives **429** with `Retry-After`. Limits are **per running process**; restarting workers or spreading calls across replicas bypasses this constraint. Use a centralized gateway/storage-backed limiter for any production or multiworker deployment.
