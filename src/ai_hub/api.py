@@ -155,8 +155,8 @@ class PredictRequest(BaseModel):
             raise ValueError("data must contain 1-256 rows of 1-512 features")
         if len({len(row) for row in value}) != 1:
             raise ValueError("every row must contain the same number of features")
-        if any(not math.isfinite(entry) for row in value for entry in row):
-            raise ValueError("prediction features must be finite")
+        if any(not math.isfinite(entry) or abs(entry) > 1_000_000 for row in value for entry in row):
+            raise ValueError("prediction features must be finite and within +/-1e6")
         return value
 
 
