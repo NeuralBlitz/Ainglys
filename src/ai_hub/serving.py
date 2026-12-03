@@ -234,6 +234,11 @@ class ModelServer:
         traffic_split: float = 0.5,
     ):
         """Setup A/B testing between two model versions."""
+        if not isinstance(traffic_split, (int, float)) or not 0 <= traffic_split <= 1:
+            raise ValueError("Invalid A/B traffic split")
+        versions = self.models.get(model_name, {})
+        if version_a not in versions or version_b not in versions:
+            raise ValueError("A/B test versions must be loaded")
         self.ab_test_configs[model_name] = {
             "version_a": version_a,
             "version_b": version_b,
