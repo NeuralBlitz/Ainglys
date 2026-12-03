@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded PR runs; retain main-branch validation evidence.
+concurrency:
+  group: ainglys-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   integrity:
     name: Lockfile and Compose configuration
@@ -15,6 +20,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.9.30"
@@ -38,6 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           submodules: recursive
       - uses: astral-sh/setup-uv@v7
         with:
@@ -77,6 +85,7 @@ jobs:
           name: extended-tests-python311
           path: test-results/
           if-no-files-found: warn
+          retention-days: 30
 
   container-smoke:
     name: Docker image build and API health smoke
@@ -86,6 +95,8 @@ jobs:
       AI_HUB_API_KEY: ci-container-only-api-key-at-least-32-characters
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Build the default container image
         run: docker compose build api
       - name: Start API and verify authentication boundary
@@ -169,6 +180,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           submodules: recursive
       - uses: astral-sh/setup-uv@v7
         with:
