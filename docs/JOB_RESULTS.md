@@ -1,0 +1,3 @@
+# Durable result metadata (internal)
+
+A trusted worker may pass a bounded JSON object as result= to JobLedger.finish on success. Terminal state and result are committed in one SQLite transaction, with the current claim token required. The result is limited to 64 KiB and cannot contain nonfinite JSON numbers. Existing success records without metadata remain valid. get_result(owner, job_id) retrieves only an owned successful result; terminal pruning cascades to the metadata. No HTTP endpoint, worker integration, file paths or model artifacts are introduced. Do not store secrets, user training data or unvalidated external content. This fences ledger metadata, not external files or processes.

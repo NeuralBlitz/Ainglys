@@ -22,6 +22,7 @@ MAX_ACTIVE_JOBS = 128
 MAX_OWNER_JOBS = 8
 MAX_RECORDS = 4096
 MAX_SPEC_BYTES = 65536
+MAX_RESULT_BYTES = 65536
 MAX_LEASE_SECONDS = 300
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 _TERMINAL = ("succeeded", "failed", "cancelled")
@@ -88,6 +89,12 @@ class JobLedger:
                         owner TEXT NOT NULL, request_key TEXT NOT NULL,
                         spec_hash TEXT NOT NULL, job_id TEXT NOT NULL UNIQUE,
                         PRIMARY KEY(owner, request_key),
+                        FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE
+                    )
+                """)
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS job_results (
+                        job_id TEXT PRIMARY KEY, payload TEXT NOT NULL,
                         FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE
                     )
                 """)
@@ -239,9 +246,19 @@ class JobLedger:
                                 (now + lease_seconds, now, job_id, digest))
             return result.rowcount == 1
 
-    def finish(self, job_id: str, token: str, outcome: str) -> bool:
+    def finish(self, job_id: str, token: str, outcome: str, *, result: dict | None = None) -> bool:
         if outcome not in _TERMINAL:
             raise ValueError("Invalid terminal outcome")
+        payload = None
+        if result is not None:
+            if outcome != "succeeded" or not isinstance(result, dict):
+                raise ValueError("Results require successful completion and a JSON object")
+            try:
+                payload = json.dumps(result, allow_nan=False, sort_keys=True, separators=(",", ":"))
+            except (TypeError, ValueError, RecursionError) as exc:
+                raise ValueError("Invalid job result") from exc
+            if len(payload.encode("utf-8")) > MAX_RESULT_BYTES:
+                raise ValueError("Job result too large")
         digest = self._token_hash(token)
         with self._transaction() as (db, now):
             # Cancellation must be acknowledged by the current worker; it is
@@ -250,7 +267,20 @@ class JobLedger:
                                 "lease_until=NULL WHERE id=? AND state='running' AND token_hash=? "
                                 "AND (?!='cancelled' OR cancel_requested=1)",
                                 (outcome, now, job_id, digest, outcome))
-            return result.rowcount == 1
+            if result.rowcount != 1:
+                return False
+            if payload is not None:
+                db.execute("INSERT INTO job_results(job_id,payload) VALUES (?,?)", (job_id, payload))
+            return True
+
+    def get_result(self, owner: str, job_id: str) -> dict | None:
+        self._identity(owner)
+        with self._transaction() as (db, _):
+            row = db.execute(
+                "SELECT r.payload FROM job_results r JOIN jobs j ON j.id=r.job_id "
+                "WHERE j.owner=? AND j.id=? AND j.state='succeeded'", (owner, job_id)
+            ).fetchone()
+            return json.loads(row["payload"]) if row else None
 
     def cancel(self, owner: str, job_id: str) -> bool:
         self._identity(owner)
