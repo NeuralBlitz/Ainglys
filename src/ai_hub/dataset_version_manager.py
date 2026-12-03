@@ -110,8 +110,19 @@ class DatasetVersionManager:
         if manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
             raise ValueError("Snapshot manifest exceeds size limit")
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (UnicodeError, json.JSONDecodeError) as exc:
+            with manifest_path.open("rb") as stream:
+                payload = stream.read(MAX_MANIFEST_BYTES + 1)
+            if len(payload) > MAX_MANIFEST_BYTES:
+                raise ValueError("Snapshot manifest exceeds size limit")
+            def unique(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError("Duplicate snapshot manifest key")
+                    result[key] = value
+                return result
+            manifest = json.loads(payload.decode("utf-8"), object_pairs_hook=unique)
+        except (ValueError, RecursionError) as exc:
             raise ValueError("Malformed dataset manifest") from exc
         if not isinstance(manifest, dict) or manifest.get("version") != version:
             raise ValueError("Snapshot manifest version mismatch")
