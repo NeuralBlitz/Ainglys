@@ -261,8 +261,11 @@ class ConceptDriftDetector:
 class AlertManager:
     """Manage monitoring alerts."""
 
-    def __init__(self, alert_handlers: Optional[List[Callable]] = None):
-        self.alert_handlers = alert_handlers or []
+    def __init__(self, alert_handlers: Optional[List[Callable]] = None, *, max_alerts: int = 1000):
+        if type(max_alerts) is not int or not 1 <= max_alerts <= 100000:
+            raise ValueError("Invalid alert retention limit")
+        self.max_alerts = max_alerts
+        self.alert_handlers = list(alert_handlers or [])
         self.alert_history: List[Dict] = []
 
     def add_handler(self, handler: Callable):
@@ -279,6 +282,7 @@ class AlertManager:
         }
 
         self.alert_history.append(alert)
+        del self.alert_history[:-self.max_alerts]
 
         # Call all handlers
         for handler in self.alert_handlers:
@@ -290,7 +294,7 @@ class AlertManager:
     def get_alerts(self, since: Optional[datetime] = None) -> List[Dict]:
         """Get alerts since a specific time."""
         if since is None:
-            return self.alert_history
+            return list(self.alert_history)
 
         return [
             alert
