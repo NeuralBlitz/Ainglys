@@ -1,0 +1,10 @@
+# Opt-in durable admission accounting on a single Docker host.
+services:
+  api:
+    environment:
+      AI_HUB_QUOTA_DB: /app/quota-state/quota.sqlite3
+    volumes:
+      - quota_data:/app/quota-state
+
+volumes:
+  quota_data:
