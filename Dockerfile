@@ -31,8 +31,8 @@ COPY . .
 
 # Run services as an unprivileged user; model artifacts have an explicit write root.
 RUN useradd --system --uid 10001 --create-home appuser \
-    && mkdir -p /app/models /app/quota-state \
-    && chmod 0700 /app/quota-state \
+    && mkdir -p /app/models /app/quota-state /app/job-state \
+    && chmod 0700 /app/quota-state /app/job-state \
     && chown -R appuser:appuser /app
 USER appuser
 

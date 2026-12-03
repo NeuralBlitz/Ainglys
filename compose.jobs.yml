@@ -1,0 +1,11 @@
+# Optional job-admission storage; does not launch an execution worker.
+services:
+  api:
+    environment:
+      AI_HUB_API_KEYS_JSON: ${AI_HUB_API_KEYS_JSON:?Configure scoped job credentials}
+      AI_HUB_JOB_DB: /app/job-state/jobs.sqlite3
+    volumes:
+      - job_data:/app/job-state
+
+volumes:
+  job_data:
