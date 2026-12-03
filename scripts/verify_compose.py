@@ -73,6 +73,12 @@ def inspect_core_config(config: dict[str, Any], *, include_ui: bool) -> list[str
         elif service["build"].get("target") != "production":
             errors.append(f"{name}: must build the production image target")
 
+        if service.get("privileged") or service.get("cap_add"):
+            errors.append(f"{name}: privileged mode and added capabilities are forbidden")
+        if service.get("network_mode") in {"host", "none"} or service.get("pid") == "host" or service.get("ipc") == "host":
+            errors.append(f"{name}: unsupported host or disabled network/namespace mode")
+        if service.get("devices") or service.get("device_cgroup_rules"):
+            errors.append(f"{name}: host device access is forbidden")
         if not service.get("init"):
             errors.append(f"{name}: missing init process")
 
