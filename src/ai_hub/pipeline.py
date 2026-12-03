@@ -115,13 +115,21 @@ class DatasetLoader:
         """Generate synthetic classification data."""
         from sklearn.datasets import make_classification
 
+        if any(type(v) is not int or v < 1 for v in (n_samples, n_features, n_classes)) or n_classes < 2:
+            raise ValueError("Invalid synthetic classification dimensions")
+        if not 0 <= noise <= 1:
+            raise ValueError("Label noise must be between zero and one")
+        informative = max(1, (n_classes - 1).bit_length(), n_features // 2)
+        if informative > n_features or n_samples < n_classes:
+            raise ValueError("Insufficient features or samples for requested classes")
         data, labels = make_classification(
             n_samples=n_samples,
             n_features=n_features,
-            n_informative=n_features // 2,
-            n_redundant=n_features // 4,
+            n_informative=informative,
+            n_redundant=min(n_features // 4, n_features - informative),
+            n_clusters_per_class=1,
             n_classes=n_classes,
-            noise=noise,
+            flip_y=noise,
             random_state=42,
         )
         return data, labels
