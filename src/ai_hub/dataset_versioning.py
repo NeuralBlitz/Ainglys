@@ -244,7 +244,10 @@ class DatasetRepository:
             raise ValueError("Snapshot is missing or is an unsafe symlink")
         if data_path.stat().st_size > MAX_DATASET_BYTES:
             raise ValueError("Dataset snapshot exceeds the allowed size")
-        blob = data_path.read_bytes()
+        with data_path.open("rb") as stream:
+            blob = stream.read(MAX_DATASET_BYTES + 1)
+        if len(blob) > MAX_DATASET_BYTES:
+            raise ValueError("Dataset snapshot exceeds the allowed size")
         if hashlib.sha256(blob).hexdigest() != version.checksum:
             raise ValueError("Dataset snapshot checksum mismatch")
         return decode_dataset(blob, version.storage_format)
