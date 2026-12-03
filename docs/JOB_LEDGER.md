@@ -36,6 +36,6 @@ The existing extended Python CI suite discovers the ledger tests. They cover con
 
 ## Integration gates
 
-Before exposing a job API, implement authenticated owner binding and typed job schemas, admission reservations, HTTP idempotency handling, execution-worker isolation, hard execution deadlines, artifact staging and publication fencing, structured audit events, and operational recovery. The ledger alone is not an execution sandbox, distributed scheduler, exactly-once guarantee, or production-ready job service.
+The experimental [job API](JOB_API.md) supplies authenticated owner binding, a bounded synthetic training schema and HTTP idempotency handling. Before enabling execution or production use, implement admission reservations, execution-worker isolation, hard execution deadlines, artifact staging and publication fencing, structured audit events, and operational recovery. The ledger alone is not an execution sandbox, distributed scheduler, exactly-once guarantee, or production-ready job service.
 
 Related: [issue #3](https://github.com/NeuralBlitz/Ainglys/issues/3).
