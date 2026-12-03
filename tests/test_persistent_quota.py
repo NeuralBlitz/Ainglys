@@ -121,3 +121,18 @@ def test_corrupt_store_does_not_fall_back(quota_env, tmp_path):
     path.write_bytes(b"not a sqlite database")
     quota_env.setenv("AI_HUB_QUOTA_DB", str(path))
     assert TestClient(app, headers={"X-API-Key": KEY}).get("/models").status_code == 503
+
+
+def test_locked_store_does_not_fall_back(quota_env, tmp_path, monkeypatch):
+    import ai_hub.persistent_quota as backend
+
+    monkeypatch.setattr(backend, "BUSY_TIMEOUT_SECONDS", 0.01)
+    path = tmp_path / "quota.sqlite3"
+    with sqlite3.connect(path, isolation_level=None) as holder:
+        holder.execute("BEGIN IMMEDIATE")
+        try:
+            response = TestClient(app, headers={"X-API-Key": KEY}).get("/models")
+            assert response.status_code == 503
+        finally:
+            holder.rollback()
+    assert TestClient(app, headers={"X-API-Key": KEY}).get("/models").status_code == 200
