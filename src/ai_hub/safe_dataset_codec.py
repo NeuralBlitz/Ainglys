@@ -29,10 +29,14 @@ def encode_dataset(data: Any) -> tuple[bytes, str]:
     if isinstance(data, np.ndarray):
         if data.dtype.hasobject:
             raise TypeError("Object-valued NumPy arrays cannot be safely serialized")
+        if data.nbytes >= MAX_DATASET_BYTES:
+            raise ValueError("Array exceeds snapshot size before serialization")
         buffer = BytesIO()
         np.save(buffer, data, allow_pickle=False)
         payload, kind = buffer.getvalue(), "npy"
     elif isinstance(data, pd.DataFrame):
+        if not data.columns.is_unique:
+            raise ValueError("DataFrame column labels must be unique")
         if any(not isinstance(col, str) for col in data.columns):
             raise TypeError("DataFrame column labels must be strings")
         # This intentionally treats a DataFrame as a tabular dataset;
