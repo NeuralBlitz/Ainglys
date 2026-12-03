@@ -31,7 +31,11 @@ def require_api_key(
             headers={"WWW-Authenticate": "APIKey"},
         )
 
-    required = required_scope(request.method, request.url.path)
+    path = request.url.path
+    if principal.legacy and (path == "/jobs" or path.startswith("/jobs/")):
+        raise HTTPException(status_code=403, detail="Scoped credentials required for job management")
+
+    required = required_scope(request.method, path)
     if required is None or required not in principal.scopes:
         raise HTTPException(status_code=403, detail="Insufficient API permissions")
 
@@ -43,7 +47,7 @@ def require_api_key(
     except ValueError:
         raise HTTPException(status_code=503, detail="API quota configuration is invalid")
 
-    training = required == "train"
+    training = required == "train" and path in {"/train", "/train/supervised", "/jobs"}
     quota_db = os.environ.get("AI_HUB_QUOTA_DB")
     if quota_db is not None:
         # Namespace legacy and scoped identities; never persist a raw token.

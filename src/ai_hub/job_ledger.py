@@ -176,6 +176,20 @@ class JobLedger:
             row = db.execute("SELECT * FROM jobs WHERE id=? AND owner=?", (job_id, owner)).fetchone()
             return self._job(row) if row else None
 
+    def list_owned(self, owner: str, *, limit: int = 50, offset: int = 0) -> list[Job]:
+        """Return a bounded, deterministically ordered page for one owner."""
+        self._identity(owner)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Invalid job page limit")
+        if type(offset) is not int or not 0 <= offset <= MAX_RECORDS:
+            raise ValueError("Invalid job page offset")
+        with self._transaction() as (db, _):
+            rows = db.execute(
+                "SELECT * FROM jobs WHERE owner=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+                (owner, limit, offset),
+            ).fetchall()
+            return [self._job(row) for row in rows]
+
     def claim(self, worker: str, lease_seconds: int = 60) -> Claim | None:
         self._identity(worker)
         self._lease(lease_seconds)
