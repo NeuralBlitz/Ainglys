@@ -40,8 +40,14 @@ class Normalizer:
         self.std = std
 
     def fit(self, data: np.ndarray):
-        self.mean = np.mean(data, axis=0)
-        self.std = np.std(data, axis=0) + 1e-8
+        data = np.asarray(data, dtype=np.float64)
+        if data.ndim < 1 or not data.size or not np.isfinite(data).all():
+            raise ValueError("Normalizer requires nonempty finite data")
+        mean = np.mean(data, axis=0)
+        std = np.std(data, axis=0) + 1e-8
+        if not np.isfinite(mean).all() or not np.isfinite(std).all():
+            raise ValueError("Normalizer statistics overflowed")
+        self.mean, self.std = mean, std
         return self
 
     def transform(self, data: np.ndarray) -> np.ndarray:
