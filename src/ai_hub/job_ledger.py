@@ -265,6 +265,7 @@ class JobLedger:
             if outcome != "succeeded" or not isinstance(result, dict):
                 raise ValueError("Results require successful completion and a JSON object")
             try:
+                self._validate_json_value(result)
                 payload = json.dumps(result, allow_nan=False, sort_keys=True, separators=(",", ":"))
             except (TypeError, ValueError, RecursionError) as exc:
                 raise ValueError("Invalid job result") from exc
