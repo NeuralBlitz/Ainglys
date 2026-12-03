@@ -240,3 +240,31 @@ def test_invalid_quota_settings_do_not_allocate_pool_entries():
     with pytest.raises(ValueError):
         pool.check(READER_KEY, training=False, request_limit=0, training_limit=1)
     assert not pool._entries
+
+
+def test_scoped_key_rotation_preserves_client_budget(scoped_env):
+    scoped_env.setenv("AI_HUB_REQUESTS_PER_MINUTE", "2")
+    scoped_env.setenv("AI_HUB_TRAININGS_PER_MINUTE", "1")
+    assert client(READER_KEY).get("/models").status_code == 200
+    assert client(READER_KEY).get("/models").status_code == 200
+    rotated = READER_KEY + "-rotated"
+    updated = base_registry()
+    updated[0] = record("reader", rotated, ["read"])
+    scoped_env.setenv("AI_HUB_API_KEYS_JSON", json.dumps(updated))
+    assert client(READER_KEY).get("/models").status_code == 401
+    blocked = client(rotated).get("/models")
+    assert blocked.status_code == 429
+    assert 1 <= int(blocked.headers["retry-after"]) <= 60
+    assert client(READER_TWO_KEY).get("/models").status_code == 200
+
+
+def test_scoped_key_rotation_preserves_training_budget(scoped_env):
+    scoped_env.setenv("AI_HUB_REQUESTS_PER_MINUTE", "6")
+    scoped_env.setenv("AI_HUB_TRAININGS_PER_MINUTE", "1")
+    assert client(TRAIN_KEY).post("/train", json={"epochs": 0}).status_code == 422
+    rotated = TRAIN_KEY + "-rotated"
+    updated = base_registry()
+    updated[2] = record("trainer", rotated, ["train"])
+    scoped_env.setenv("AI_HUB_API_KEYS_JSON", json.dumps(updated))
+    assert client(TRAIN_KEY).post("/train", json={}).status_code == 401
+    assert client(rotated).post("/train/supervised", json={}).status_code == 429

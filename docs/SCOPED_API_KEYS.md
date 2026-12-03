@@ -27,7 +27,7 @@ Tokens are transmitted in the existing `X-API-Key` header. They must be treated 
 
 Access without the required scope returns **403**. Missing/invalid credentials return **401**. Invalid registry configuration returns **503**. Protected endpoints not in the scope policy are denied by default until their access requirements are explicitly defined.
 
-Quota windows are isolated by credential: by default 600 requests per minute and 60 training operations per minute per configured key. A key that exhausts a budget receives **429** with `Retry-After`. Limits are **per running process**; restarting workers or spreading calls across replicas bypasses this constraint. Use a centralized gateway/storage-backed limiter for any production or multiworker deployment.
+Quota windows are isolated by stable client ID: by default 600 requests per minute and 60 training operations per minute per configured client. A client that exhausts a budget receives **429** with `Retry-After`. Limits are **per running process**; restarting workers or spreading calls across replicas bypasses this constraint. Use a centralized gateway/storage-backed limiter for any production or multiworker deployment.
 
 ## Provisioning example
 
@@ -68,7 +68,7 @@ docker compose -f docker-compose.yml -f compose.scoped-keys.yml up --build -d
 
 Removing a credential record or changing its scopes takes effect **on the next request after the running API process receives the new environment configuration**. Updating an environment variable in a host shell does **not** automatically modify an already running container/process. In ordinary Compose deployment, change the secret source and **recreate the affected API containers**; verify the old token now returns 401 and the new token has only intended scopes. This keyring has no dedicated remote revocation service or live configuration reload.
 
-Separate credentials allow more targeted revocation and process-local quotas, but they do **not** imply user identity verification. A stolen token retains whatever scopes it possesses. The JSON registry is capped at 32 entries and 32 KiB to bound parsing and process memory. Up to 32 active per-key quota windows can coexist; rapid credential rotation may temporarily exhaust that process-local pool (returning 429).
+Separate credentials allow more targeted revocation and process-local quotas, but they do **not** imply user identity verification. A stolen token retains whatever scopes it possesses. The JSON registry is capped at 32 entries and 32 KiB to bound parsing and process memory. Up to 32 active client-ID quota windows can coexist. Rotating a token while retaining its client ID preserves its active request and training budgets in the same process. Changing client IDs can temporarily exhaust that process-local pool (returning 429). A restart still clears all budgets.
 
 ## Outstanding security work
 
