@@ -133,7 +133,7 @@ class JobLedger:
 
     @staticmethod
     def _token_hash(token: str):
-        if not isinstance(token, str) or len(token) != 64:
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token):
             raise ValueError("Invalid claim token")
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
