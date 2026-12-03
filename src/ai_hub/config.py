@@ -71,7 +71,7 @@ class Config:
                 value = value[k]
             else:
                 return default
-        return value
+        return deepcopy(value)
 
     def set(self, key: str, value: Any):
         keys = key.split(".")
