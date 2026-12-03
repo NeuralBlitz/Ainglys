@@ -12,11 +12,13 @@ import logging
 from .ml_engine import MLEngine
 from .supervised import SupervisedTrainRequest, stratified_holdout_indices
 from .api_auth import require_api_key, validate_model_name
+from .body_limit import RequestBodyLimit
 from .job_ledger import JobLedger, JobCapacityError, JobConflictError, JobStoreError
 from .http_security import APIResponseSecurity
 from pathlib import Path
 
 app = FastAPI(title="AI Hub API", version="0.1.0")
+app.add_middleware(RequestBodyLimit)
 app.add_middleware(APIResponseSecurity)
 logger = logging.getLogger(__name__)
 _training_lock = threading.Lock()
