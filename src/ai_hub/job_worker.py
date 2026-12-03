@@ -33,6 +33,30 @@ def _child_environment(directory: str):
     return env
 
 
+def _unique_result_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate result field")
+        fields[key] = value
+    return fields
+
+
+def _parse_result(raw: bytes, expected_epochs: int) -> dict:
+    if not raw or len(raw) > 4096:
+        raise ValueError("Invalid result size")
+    result = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_result_fields)
+    if (type(result) is not dict or set(result) != {"final_loss", "epochs"}
+            or type(result["epochs"]) is not int
+            or not 1 <= result["epochs"] <= 20
+            or result["epochs"] != expected_epochs
+            or type(result["final_loss"]) not in (int, float)
+            or not math.isfinite(result["final_loss"])
+            or result["final_loss"] < 0):
+        raise ValueError("Invalid training result")
+    return result
+
+
 def run_claim(ledger: JobLedger, claim: Claim, *, timeout_seconds: int = 60) -> bool:
     """Run one trusted synthetic claim; return whether a terminal update committed.
 
@@ -81,15 +105,8 @@ def run_claim(ledger: JobLedger, claim: Claim, *, timeout_seconds: int = 60) -> 
                         if time.monotonic() <= deadline and code == 0:
                             output.seek(0)
                             try:
-                                raw = output.read(4097)
-                                parsed = json.loads(raw)
-                                if (len(raw) <= 4096 and type(parsed) is dict
-                                        and set(parsed) == {"final_loss", "epochs"}
-                                        and type(parsed["epochs"]) is int and 1 <= parsed["epochs"] <= 20
-                                        and type(parsed["final_loss"]) in (int, float)
-                                        and math.isfinite(parsed["final_loss"])):
-                                    result = parsed
-                                    outcome = "succeeded"
+                                result = _parse_result(output.read(4097), claim.job.spec.get("epochs", 10))
+                                outcome = "succeeded"
                             except (ValueError, OverflowError, RecursionError):
                                 pass
                         break
