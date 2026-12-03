@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from ai_hub.job_ledger import JobLedger, JobCapacityError, JobStoreError
+from ai_hub.job_ledger import JobLedger, JobCapacityError, JobStoreError, JobConflictError
 
 
 class Clock:
@@ -132,3 +132,71 @@ def test_corrupt_database_fails_closed(tmp_path):
     path.write_bytes(b"not sqlite")
     with pytest.raises(JobStoreError):
         JobLedger(str(path)).submit("owner", {})
+
+
+def submit_retry(path):
+    return JobLedger(path, lambda: 100.0).submit(
+        "owner", {"kind": "train", "seed": 42}, request_key="request-1"
+    ).id
+
+
+def test_concurrent_submissions_are_deduplicated(ledger):
+    with ProcessPoolExecutor(max_workers=3, mp_context=multiprocessing.get_context("spawn")) as pool:
+        results = list(pool.map(submit_retry, [ledger.path] * 12))
+    assert len(set(results)) == 1
+    with sqlite3.connect(ledger.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM job_submissions").fetchone()[0] == 1
+
+
+def test_identical_retry_returns_existing_job_even_at_capacity(ledger, monkeypatch):
+    import ai_hub.job_ledger as module
+    monkeypatch.setattr(module, "MAX_OWNER_JOBS", 1)
+    first = ledger.submit("alice", {"kind": "train", "seed": 1}, request_key="retry")
+    reopened = JobLedger(ledger.path, ledger.clock)
+    assert reopened.submit("alice", {"seed": 1, "kind": "train"}, request_key="retry") == first
+    with pytest.raises(JobCapacityError):
+        reopened.submit("alice", {}, request_key="another")
+    claim = reopened.claim("worker")
+    assert reopened.finish(first.id, claim.token, "succeeded")
+    assert reopened.submit("alice", first.spec, request_key="retry").state == "succeeded"
+
+
+def test_conflicting_retry_does_not_overwrite_spec(ledger):
+    first = ledger.submit("alice", {"seed": 1}, request_key="same")
+    with pytest.raises(JobConflictError):
+        ledger.submit("alice", {"seed": 2}, request_key="same")
+    assert ledger.get("alice", first.id).spec == {"seed": 1}
+
+
+def test_request_key_namespace_is_owner_scoped(ledger):
+    first = ledger.submit("alice", {}, request_key="same")
+    second = ledger.submit("bob", {}, request_key="same")
+    assert first.id != second.id
+    assert ledger.get("alice", second.id) is None
+
+
+def test_terminal_pruning_releases_idempotency_key(ledger):
+    first = ledger.submit("owner", {}, request_key="reuse")
+    assert ledger.cancel("owner", first.id)
+    ledger.clock.now += 3600
+    assert ledger.prune_terminal(3600) == 1
+    with sqlite3.connect(ledger.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM job_submissions").fetchone()[0] == 0
+    assert ledger.submit("owner", {}, request_key="reuse").id != first.id
+
+
+@pytest.mark.parametrize("key", ["", "bad key", "x" * 65, 123])
+def test_invalid_request_keys_rejected(ledger, key):
+    with pytest.raises(ValueError):
+        ledger.submit("owner", {}, request_key=key)
+
+
+def test_existing_schema_upgrades_without_losing_jobs(ledger):
+    original = ledger.submit("owner", {"kind": "train"})
+    with sqlite3.connect(ledger.path) as db:
+        db.execute("DROP TABLE job_submissions")
+    reopened = JobLedger(ledger.path, ledger.clock)
+    assert reopened.get("owner", original.id) == original
+    newer = reopened.submit("owner", {"kind": "train"}, request_key="new")
+    assert newer.id != original.id
