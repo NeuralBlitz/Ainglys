@@ -55,6 +55,10 @@ class TrainingJobManager:
 
     def create_job(self, model_config: Dict, total_epochs: int) -> str:
         """Create a new training job."""
+        if type(total_epochs) is not int or not 1 <= total_epochs <= 1000:
+            raise ValueError("Invalid training epoch count")
+        if len(self.jobs) >= 1024:
+            raise RuntimeError("Training job capacity exhausted")
         job_id = str(uuid.uuid4())
         job = TrainingJob(
             job_id=job_id,
@@ -85,6 +89,8 @@ class TrainingJobManager:
     ):
         """Start training process asynchronously."""
         job = self.jobs[job_id]
+        if job.status != "pending":
+            raise RuntimeError("Training job is not pending")
         job.status = "running"
 
         try:
@@ -176,10 +182,17 @@ class TrainingJobManager:
                 },
             )
 
-        except Exception as e:
+        except asyncio.CancelledError:
+            job.status = "cancelled"
+            job.completed_at = datetime.now().isoformat()
+            raise
+        except Exception:
             job.status = "failed"
-            job.error_message = str(e)
-            await self._notify_clients(job_id, {"type": "error", "message": str(e)})
+            job.completed_at = datetime.now().isoformat()
+            job.error_message = "Training failed"
+            await self._notify_clients(job_id, {"type": "error", "message": "Training failed"})
+        finally:
+            self.active_jobs.pop(job_id, None)
 
     async def _notify_clients(self, job_id: str, message: Dict):
         """Notify all WebSocket clients for a job."""
@@ -217,9 +230,10 @@ class TrainingJobManager:
 
     def cancel_job(self, job_id: str) -> bool:
         """Cancel a running job."""
-        if job_id in self.active_jobs:
+        if job_id in self.active_jobs and not self.active_jobs[job_id].done():
             self.active_jobs[job_id].cancel()
             self.jobs[job_id].status = "cancelled"
+            self.jobs[job_id].completed_at = datetime.now().isoformat()
             return True
         return False
 
