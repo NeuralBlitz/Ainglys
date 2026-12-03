@@ -86,6 +86,7 @@ def test_wrong_claim_token_cannot_mutate_job(ledger):
     with sqlite3.connect(ledger.path) as db:
         stored = db.execute("SELECT token_hash FROM jobs WHERE id=?", (job.id,)).fetchone()[0]
     assert stored != claim.token
+    assert claim.token not in repr(claim)
     assert ledger.finish(job.id, claim.token, "succeeded")
 
 
