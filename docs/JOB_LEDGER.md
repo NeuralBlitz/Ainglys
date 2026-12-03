@@ -14,6 +14,16 @@ Claims are ordered by creation timestamp and ID. SQLite immediate transactions s
 
 A running cancellation request is cooperative: it prevents lease renewal but does not kill an executing process. An acknowledged cancellation is terminal; success/failure may still be reported if the operation finishes before acknowledgement. An expired lease records failure with unknown execution outcome. Reconciliation of external side effects is not implemented.
 
+## Idempotent submission
+
+Trusted callers may supply `request_key` to `submit(owner, spec, request_key=...)`. The key uses the same 1–64 ASCII identifier format as client IDs. The ledger binds the key to the owner and a digest of the sorted-key JSON encoding of the specification in the same transaction as job creation.
+
+- An identical retry returns the existing job's current state without allocating another slot, including at capacity or after completion.
+- A changed specification under the same owner/key raises `JobConflictError`; another owner has an independent key namespace.
+- Terminal retention pruning also removes the associated key; a retry after pruning can create new work. Do not assume indefinite deduplication.
+- Existing databases acquire a separate submission mapping table on the next transaction, without rewriting jobs. No key is required for existing callers.
+- Request keys are identifiers, not secrets. The HTTP layer must still bind owners to authenticated identities and validate typed job specifications. Idempotent submission does not guarantee exactly-once execution or external effects.
+
 ## Bounds and operations
 
 - 128 active jobs globally; 8 active jobs per owner; 4096 records total.
@@ -26,6 +36,6 @@ The existing extended Python CI suite discovers the ledger tests. They cover con
 
 ## Integration gates
 
-Before exposing a job API, implement authenticated owner binding and typed job schemas, admission reservations, idempotency, execution-worker isolation, hard execution deadlines, artifact staging and publication fencing, structured audit events, and operational recovery. The ledger alone is not an execution sandbox, distributed scheduler, exactly-once guarantee, or production-ready job service.
+Before exposing a job API, implement authenticated owner binding and typed job schemas, admission reservations, HTTP idempotency handling, execution-worker isolation, hard execution deadlines, artifact staging and publication fencing, structured audit events, and operational recovery. The ledger alone is not an execution sandbox, distributed scheduler, exactly-once guarantee, or production-ready job service.
 
 Related: [issue #3](https://github.com/NeuralBlitz/Ainglys/issues/3).

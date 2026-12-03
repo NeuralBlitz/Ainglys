@@ -35,6 +35,10 @@ class JobCapacityError(JobStoreError):
     """The configured ledger admission capacity is exhausted."""
 
 
+class JobConflictError(JobStoreError):
+    """An existing idempotency key is bound to a different specification."""
+
+
 @dataclass(frozen=True)
 class Job:
     id: str
@@ -64,6 +68,7 @@ class JobLedger:
             with closing(sqlite3.connect(self.path, timeout=2, isolation_level=None)) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA synchronous = FULL")
+                db.execute("PRAGMA foreign_keys = ON")
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("CREATE TABLE IF NOT EXISTS job_clock "
                            "(id INTEGER PRIMARY KEY CHECK(id=1), last_seen REAL NOT NULL)")
@@ -76,6 +81,14 @@ class JobLedger:
                         worker TEXT, token_hash TEXT, lease_until REAL,
                         cancel_requested INTEGER NOT NULL DEFAULT 0
                           CHECK(cancel_requested IN (0,1))
+                    )
+                """)
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS job_submissions (
+                        owner TEXT NOT NULL, request_key TEXT NOT NULL,
+                        spec_hash TEXT NOT NULL, job_id TEXT NOT NULL UNIQUE,
+                        PRIMARY KEY(owner, request_key),
+                        FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE
                     )
                 """)
                 db.execute("CREATE INDEX IF NOT EXISTS jobs_state_created ON jobs(state, created, id)")
@@ -115,18 +128,35 @@ class JobLedger:
             raise ValueError("Invalid claim token")
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    def submit(self, owner: str, spec: dict) -> Job:
+    def submit(self, owner: str, spec: dict, *, request_key: str | None = None) -> Job:
+        """Admit a job or return the existing record for an identical retry."""
         self._identity(owner)
+        if request_key is not None:
+            self._identity(request_key)
         if not isinstance(spec, dict):
             raise ValueError("Job spec must be an object")
         try:
-            payload = json.dumps(spec, allow_nan=False, separators=(",", ":"))
+            payload = json.dumps(spec, allow_nan=False, sort_keys=True, separators=(",", ":"))
         except (TypeError, ValueError, RecursionError) as exc:
             raise ValueError("Invalid job spec") from exc
         if len(payload.encode("utf-8")) > MAX_SPEC_BYTES:
             raise ValueError("Job spec too large")
+        spec_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         job_id = uuid.uuid4().hex
         with self._transaction() as (db, now):
+            if request_key is not None:
+                existing = db.execute(
+                    "SELECT spec_hash, job_id FROM job_submissions "
+                    "WHERE owner=? AND request_key=?", (owner, request_key)
+                ).fetchone()
+                if existing:
+                    if existing["spec_hash"] != spec_hash:
+                        raise JobConflictError("Request key already bound to a different spec")
+                    row = db.execute("SELECT * FROM jobs WHERE id=? AND owner=?",
+                                     (existing["job_id"], owner)).fetchone()
+                    if row is None:
+                        raise JobStoreError("Job submission reference is invalid")
+                    return self._job(row)
             total = db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
             active = db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0]
             owned = db.execute("SELECT COUNT(*) FROM jobs WHERE owner=? AND state IN "
@@ -135,6 +165,9 @@ class JobLedger:
                 raise JobCapacityError("Job ledger capacity exhausted")
             db.execute("INSERT INTO jobs(id,owner,spec,state,created,updated) "
                        "VALUES (?,?,?,'queued',?,?)", (job_id, owner, payload, now, now))
+            if request_key is not None:
+                db.execute("INSERT INTO job_submissions VALUES (?,?,?,?)",
+                           (owner, request_key, spec_hash, job_id))
             return self._job(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
 
     def get(self, owner: str, job_id: str) -> Job | None:
