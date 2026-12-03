@@ -68,3 +68,19 @@ def test_dashboard_allows_local_or_https_api(url):
 def test_dashboard_refuses_insecure_api_url(url):
     with pytest.raises(ValueError):
         safe_training_api_base(url)
+
+
+@pytest.mark.parametrize("contents", [
+    b'{"features":[],"features":[]}', b'{"features":[NaN]}',
+    b'['*2000+b']'*2000, b'{"private-value":"must-not-be-echoed"}',
+])
+def test_invalid_upload_errors_are_bounded_and_do_not_echo_data(contents):
+    with pytest.raises(ValueError) as exc:
+        parse_supervised_upload(contents)
+    assert "must-not-be-echoed" not in str(exc.value)
+
+
+@pytest.mark.parametrize("url", ["http://localhost:abc", "http://localhost:99999"])
+def test_dashboard_rejects_invalid_ports(url):
+    with pytest.raises(ValueError):
+        safe_training_api_base(url)
