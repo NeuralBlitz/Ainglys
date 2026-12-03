@@ -65,6 +65,8 @@ def stratified_holdout_indices(
     This operates on *indices*, never on the feature values, preventing data
     normalization/feature selection leakage in this initial API.
     """
+    if any(type(label) is not int or label < 0 for label in labels):
+        raise ValueError("Labels must be nonnegative integers")
     by_class: dict[int, list[int]] = {}
     for index, label in enumerate(labels):
         by_class.setdefault(label, []).append(index)
@@ -73,7 +75,7 @@ def stratified_holdout_indices(
         raise ValueError("stratified holdout needs >=2 samples for each of >=2 classes")
     if not math.isfinite(validation_fraction) or not 0 < validation_fraction < 1:
         raise ValueError("validation fraction must be between zero and one")
-    if not 0 <= seed <= 2_147_483_647:
+    if type(seed) is not int or not 0 <= seed <= 2_147_483_647:
         raise ValueError("seed must be a non-negative 32-bit signed integer")
 
     rng = random.Random(seed)
