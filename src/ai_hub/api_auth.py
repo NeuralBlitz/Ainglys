@@ -15,7 +15,7 @@ _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 def require_api_key(
     request: Request, provided: str | None = Security(_api_key_header)
 ) -> None:
-    """Authenticate, authorize route scope, then consume a per-key quota slot."""
+    """Authenticate, authorize route scope, then consume a quota slot for the authenticated identity."""
     try:
         principal = authenticate(provided)
     except IdentityConfigError:
@@ -52,7 +52,7 @@ def require_api_key(
         )
     else:
         wait = principal_request_quotas.check(
-            provided, training=training,
+            principal.client_id, training=training,
             request_limit=request_limit, training_limit=training_limit,
         )
     if wait is not None:
