@@ -75,6 +75,8 @@ class Config:
 
     def set(self, key: str, value: Any):
         keys = key.split(".")
+        if any(not part for part in keys):
+            raise ValueError("Configuration path must contain nonempty segments")
         original = self._config
         config = deepcopy(original)
         candidate = config
