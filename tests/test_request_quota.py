@@ -128,3 +128,19 @@ def test_clock_is_sampled_under_quota_lock():
     quota._clock = clock
     assert quota.check(KEY, training=True, request_limit=1, training_limit=1) is None
     assert quota.check(KEY, training=True, request_limit=1, training_limit=1) == 60
+
+
+@pytest.mark.parametrize("training", [False, True])
+def test_lowered_limit_reports_actual_next_admission(training):
+    clock = FakeClock()
+    quota = RequestQuota(clock)
+    for t in (100.0, 110.0, 120.0):
+        clock.now = t
+        assert quota.check(KEY, training=training, request_limit=5, training_limit=5) is None
+    clock.now = 130.0
+    limits = dict(request_limit=5 if training else 1, training_limit=1)
+    assert quota.check(KEY, training=training, **limits) == 50
+    clock.now = 179.0
+    assert quota.check(KEY, training=training, **limits) == 1
+    clock.now = 180.0
+    assert quota.check(KEY, training=training, **limits) is None
