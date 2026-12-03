@@ -383,6 +383,8 @@ def predict(request: PredictRequest):
             )
 
         outputs = current.predict(X)
+        if not torch.isfinite(outputs).all().item():
+            raise HTTPException(status_code=500, detail="Model produced invalid predictions")
         predictions = torch.argmax(outputs, dim=1).tolist()
         probabilities = torch.softmax(outputs, dim=1).tolist()
 
