@@ -6,7 +6,7 @@ rather than automatically replaying work with unknown external side effects.
 from __future__ import annotations
 
 from contextlib import contextmanager, closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import math
@@ -47,7 +47,7 @@ class Job:
 @dataclass(frozen=True)
 class Claim:
     job: Job
-    token: str
+    token: str = field(repr=False)
     lease_until: float
 
 
