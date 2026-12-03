@@ -33,7 +33,7 @@ AI Hub is a research-oriented machine learning platform that combines:
 - **REST API**: FastAPI service for model management
 - **Async API**: WebSocket-based real-time training and collaboration
 - **Rich CLI**: Beautiful terminal interface with progress tracking
-- **Advanced Research Integration**: Multi-system orchestration with 87 research packages
+- **Advanced Research Integration**: Research orchestration prototypes; see the local 39-project evidence inventory
 - **Visualization Suite**: Interactive Plotly dashboards, training animations, attention visualization
 - **Interpretability**: Saliency maps, SHAP/LIME integration, interactive dashboards
 - **Jupyter Widgets**: Real-time training widgets for notebooks
@@ -44,9 +44,9 @@ AI Hub is a research-oriented machine learning platform that combines:
 
 ## 🆕 What's New
 
-### February 2026 - Complete Platform
+### February 2026 — historical development scope (not release certification)
 
-✅ **Phase 1: Core Infrastructure** ✅
+**Phase 1: Core infrastructure prototypes**
 - Research Integration Hub (ADAG, ANAS, ACML)
 - Model Registry with semantic versioning
 - A/B Testing framework
@@ -55,7 +55,7 @@ AI Hub is a research-oriented machine learning platform that combines:
 - API Key Management
 - Package Template Generator
 
-✅ **Phase 2: Advanced Infrastructure** ✅
+**Phase 2: Advanced infrastructure prototypes**
 - Async API with WebSockets
 - Real-time training collaboration
 - Ray Distributed Training
@@ -64,7 +64,7 @@ AI Hub is a research-oriented machine learning platform that combines:
 - Model Serving with dynamic batching
 - Canary and Blue-Green deployments
 
-✅ **Phase 3: Visualization & Analysis** ✅
+**Phase 3: Visualization and analysis prototypes**
 - Interactive Plotly dashboards
 - Training animations (GIF export)
 - Attention heatmaps for transformers
@@ -80,18 +80,17 @@ AI Hub is a research-oriented machine learning platform that combines:
 - Automated paper generation (LaTeX)
 - Dataset versioning (Git-like)
 
-✅ **Phase 4: Production Deployment** ✅
+**Phase 4: Deployment experiments (not production certified)**
 - Docker Compose with 10+ services
 - Prometheus/Grafana monitoring
 - Nginx load balancer
-- Complete CI/CD pipeline
+- Core CI and experimental deployment automation
 
-### Platform Statistics
-- **21 Core Modules** (~9,500 lines)
-- **87 Research Packages** integrated
-- **Historical test reports** (current coverage unverified)
-- **48 Features** fully implemented
-- **Docker deployment** ready
+### Current evidence
+- **39 local research subprojects**; not all demonstrate their claimed algorithms.
+- CI tests the maintained root package, ACCA and selected research modules.
+- Only the minimal Compose configuration is maintained as the default deployment.
+- See live CI artifacts and the research inventory for measured results rather than historical feature counts.
 
 ## Features
 
@@ -112,7 +111,7 @@ AI Hub is a research-oriented machine learning platform that combines:
 - **Learning Analytics**: xAPI/LRS integration for tracking research activities
 - **Distributed Training**: Ray-based multi-node, multi-GPU training
 - **AutoML**: Multiple optimization strategies (Grid, Random, Bayesian, PBT)
-- **Model Serving**: Production-grade serving with A/B testing
+- **Model Serving**: Experimental serving and A/B testing modules
 - **Advanced Visualization**: Training animations, attention maps, model comparisons
 - **Interpretability**: Saliency maps, feature importance, SHAP/LIME integration
 - **Jupyter Integration**: Interactive widgets for real-time training monitoring
@@ -186,7 +185,7 @@ export AI_HUB_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(
 
 For Docker Compose production deployment, also provision unique `JWT_SECRET_KEY`, `DB_PASSWORD` and `GRAFANA_PASSWORD` values in a securely managed environment. Do not commit these secrets. Do not run the optional Jupyter or internal data services on public interfaces.
 
-The API currently provides one shared-key authorization boundary, not a production-grade multi-user identity service. Granular roles, quotas, and stronger identity integration remain outstanding.
+The API supports legacy shared-key mode and an opt-in scoped credential registry, stable identity quotas, and optional single-host SQLite admission accounting. The experimental [job API](docs/JOB_API.md) adds durable admission, status and cancellation; it does not execute jobs. External IAM, compute/storage reservations and public multi-tenant security remain outstanding.
 
 ## Installation
 
@@ -522,12 +521,7 @@ The root repository tracks **39 local research subprojects** plus a linked Advan
 
 ### All Projects
 
-See `Advanced-Research/Ideas/projects/` for the complete list of **87 research projects** with:
-- **5,000+ lines** of novel ML/AI implementation code
-- **4,500+ lines** of comprehensive test code
-- **170+ tests** with 95%+ pass rate
-- Mathematical foundations (category theory, information geometry, field theory)
-- research-oriented implementations with type hints and documentation
+Use the local `projects/` inventory and the linked research maturity policy to identify actual source, tests and documentation. The external Advanced Research tree is not evidence of implemented Ainglys features.
 
 ### Featured New Packages
 
@@ -714,7 +708,7 @@ Prior reports (`TEST_REPORT_FINAL.md`, `TESTING_COMPLETE.md`) are historical; th
 │       ├── gcaa/           # Cellular automata
 │       └── ...             # 39 more packages
 │
-├── docker-compose.yml       # Production deployment
+├── docker-compose.yml       # Minimal core deployment
 ├── Dockerfile               # Main container
 ├── monitoring/              # Prometheus & Grafana
 ├── docs/                    # Documentation
