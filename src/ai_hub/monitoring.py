@@ -88,6 +88,8 @@ class DataDriftDetector:
         Args:
             threshold: P-value threshold for drift detection
         """
+        if not 0 < threshold < 1:
+            raise ValueError("Drift threshold must be between zero and one")
         self.threshold = threshold
 
     def detect_numeric_drift(
@@ -98,8 +100,11 @@ class DataDriftDetector:
 
         Uses Kolmogorov-Smirnov test for distribution comparison.
         """
-        if len(reference) == 0 or len(current) == 0:
-            return {"has_drift": False, "p_value": 1.0, "feature": feature_name}
+        reference = np.asarray(reference, dtype=float)
+        current = np.asarray(current, dtype=float)
+        if (reference.ndim != 1 or current.ndim != 1 or not reference.size or not current.size
+                or not np.isfinite(reference).all() or not np.isfinite(current).all()):
+            raise ValueError("Numeric drift requires nonempty finite one-dimensional samples")
 
         # KS test
         statistic, p_value = stats.ks_2samp(reference, current)
@@ -123,6 +128,11 @@ class DataDriftDetector:
 
         Uses Chi-square test for distribution comparison.
         """
+        reference = np.asarray(reference)
+        current = np.asarray(current)
+        if (reference.ndim != 1 or current.ndim != 1 or not reference.size or not current.size
+                or pd.isna(reference).any() or pd.isna(current).any()):
+            raise ValueError("Categorical drift requires nonempty complete one-dimensional samples")
         # Get unique categories
         ref_unique, ref_counts = np.unique(reference, return_counts=True)
         cur_unique, cur_counts = np.unique(current, return_counts=True)
@@ -145,9 +155,8 @@ class DataDriftDetector:
         # Chi-square test
         try:
             chi2, p_value, _, _ = stats.chi2_contingency([ref_aligned, cur_aligned])
-        except ValueError:
-            p_value = 1.0
-            chi2 = 0.0
+        except ValueError as exc:
+            raise ValueError("Categorical drift test is not defined for these samples") from exc
 
         return {
             "has_drift": p_value < self.threshold,
@@ -168,7 +177,11 @@ class DataDriftDetector:
         all_stats = {}
         total_drift_score = 0.0
 
-        common_columns = set(reference_df.columns) & set(current_df.columns)
+        if (not reference_df.columns.is_unique or not current_df.columns.is_unique
+                or set(reference_df.columns) != set(current_df.columns)
+                or not len(reference_df.columns)):
+            raise ValueError("Drift comparison requires identical nonempty feature schemas")
+        common_columns = list(reference_df.columns)
 
         for col in common_columns:
             ref_data = reference_df[col].dropna()
