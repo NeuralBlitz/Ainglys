@@ -86,6 +86,8 @@ def submit_job(
     ),
 ):
     """Durably admit a synthetic-training job without starting execution."""
+    if len(request.headers.getlist("Idempotency-Key")) != 1:
+        raise HTTPException(status_code=422, detail="Exactly one Idempotency-Key is required")
     ledger = _job_ledger()
     try:
         job = ledger.submit(
@@ -93,6 +95,8 @@ def submit_job(
             {"kind": "synthetic_train", **spec.model_dump(mode="json")},
             request_key=request_key,
         )
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid job submission")
     except JobConflictError:
         raise HTTPException(status_code=409, detail="Idempotency key conflicts with existing job")
     except JobCapacityError:
