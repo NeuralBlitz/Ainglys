@@ -40,6 +40,16 @@ def token_sha256(api_key: str) -> str:
     return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous duplicate keys rather than silently taking the last."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise IdentityConfigError("Duplicate credential JSON field")
+        result[key] = value
+    return result
+
+
 def load_keyring() -> list[APIPrincipal] | None:
     """Read and validate the complete keyring at each request for live revocation.
 
@@ -49,11 +59,13 @@ def load_keyring() -> list[APIPrincipal] | None:
     raw = os.environ.get("AI_HUB_API_KEYS_JSON")
     if raw is None:
         return None
-    if len(raw.encode("utf-8")) > MAX_CONFIG_BYTES:
-        raise IdentityConfigError("Credential registry is too large")
     try:
-        rows = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeError) as exc:
+        if len(raw.encode("utf-8")) > MAX_CONFIG_BYTES:
+            raise IdentityConfigError("Credential registry is too large")
+        rows = json.loads(raw, object_pairs_hook=_unique_json_object)
+    except IdentityConfigError:
+        raise
+    except (ValueError, RecursionError) as exc:
         raise IdentityConfigError("Credential registry is invalid JSON") from exc
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_PRINCIPALS:
         raise IdentityConfigError("Credential registry requires 1-32 clients")
@@ -94,13 +106,18 @@ def authenticate(api_key: str | None) -> APIPrincipal | None:
             fingerprint = token_sha256(legacy)
         except ValueError as exc:
             raise IdentityConfigError("Legacy API key is not configured") from exc
-        if not api_key or not secrets.compare_digest(api_key, legacy):
+        try:
+            presented = token_sha256(api_key)
+        except ValueError:
+            return None
+        if not secrets.compare_digest(presented, fingerprint):
             return None
         return APIPrincipal("legacy", SCOPES, fingerprint, legacy=True)
 
-    if not api_key or not 32 <= len(api_key) <= 1024:
+    try:
+        fingerprint = token_sha256(api_key)
+    except ValueError:
         return None
-    fingerprint = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
     match: APIPrincipal | None = None
     # Evaluate all configured credentials even when one matches.
     for principal in registry:
