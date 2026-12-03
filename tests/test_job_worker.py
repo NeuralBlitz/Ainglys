@@ -24,6 +24,11 @@ def test_worker_executes_small_synthetic_task(ledger):
     job, claim = claim_job(ledger)
     assert job_worker.run_claim(ledger, claim, timeout_seconds=90)
     assert ledger.get("owner", job.id).state == "succeeded"
+    result = ledger.get_result("owner", job.id)
+    assert result["epochs"] == 1
+    assert 0 <= result["final_loss"] < float("inf")
+    assert JobLedger(ledger.path).get_result("owner", job.id) == result
+    assert ledger.get_result("other-owner", job.id) is None
 
 
 def test_worker_kills_timed_out_child(ledger, monkeypatch):
