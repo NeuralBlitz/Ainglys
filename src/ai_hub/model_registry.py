@@ -140,8 +140,8 @@ class ModelRegistry:
             json.dump(data, f, indent=2)
 
     def _compute_checksum(self, filepath: str) -> str:
-        """Compute MD5 checksum of model file."""
-        hash_md5 = hashlib.md5()
+        """Compute SHA-256 checksum of model file."""
+        hash_md5 = hashlib.sha256()
         with open(filepath, "rb") as f:
             for chunk in iter(lambda: f.read(4096), b""):
                 hash_md5.update(chunk)
@@ -295,6 +295,21 @@ class ModelRegistry:
         if not model_path.exists():
             raise ValueError(f"Model {model_name} version {version} not found")
 
+        record = next((entry for entry in self.index.get(model_name, [])
+                       if entry.version_id == version), None)
+        if record is None or model_path.is_symlink() or not model_path.is_file():
+            raise ValueError("Model artifact is not registered or is unsafe")
+        # Legacy records used MD5. Verify them for compatibility, not authenticity.
+        if re.fullmatch(r"[0-9a-f]{32}", record.checksum):
+            digest = hashlib.md5(usedforsecurity=False)
+            with model_path.open("rb") as source:
+                for chunk in iter(lambda: source.read(65536), b""):
+                    digest.update(chunk)
+            actual = digest.hexdigest()
+        else:
+            actual = self._compute_checksum(str(model_path))
+        if actual != record.checksum:
+            raise ValueError("Model artifact checksum mismatch")
         state_dict = torch.load(model_path, map_location="cpu", weights_only=True)
 
         if model_class is not None:
