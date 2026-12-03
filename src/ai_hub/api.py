@@ -178,14 +178,26 @@ def _model_artifacts(model_name: str):
     return model_path, metadata_path
 
 
+def _unique_metadata_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate metadata field")
+        result[key] = value
+    return result
+
+
 def _load_model_metadata(name: str, metadata_path: Path) -> dict:
     if not metadata_path.is_file():
         raise HTTPException(status_code=404, detail="Model metadata not found")
     if metadata_path.stat().st_size > _MAX_METADATA_BYTES:
         raise HTTPException(status_code=422, detail="Model metadata exceeds allowed size")
     try:
-        with metadata_path.open(encoding="utf-8") as source:
-            metadata = json.load(source)
+        with metadata_path.open("rb") as source:
+            raw = source.read(_MAX_METADATA_BYTES + 1)
+        if len(raw) > _MAX_METADATA_BYTES:
+            raise ValueError("Model metadata exceeds allowed size")
+        metadata = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_metadata_fields)
         if not isinstance(metadata, dict) or any(
             key not in metadata for key in ("input_dim", "hidden_dim", "output_dim")
         ):
@@ -199,7 +211,7 @@ def _load_model_metadata(name: str, metadata_path: Path) -> dict:
             "hidden_dim": request.hidden_dim,
             "output_dim": request.output_dim,
         }
-    except (ValueError, TypeError, json.JSONDecodeError, ValidationError):
+    except (ValueError, TypeError, RecursionError, OSError, ValidationError):
         raise HTTPException(status_code=422, detail="Invalid model metadata")
 
 
