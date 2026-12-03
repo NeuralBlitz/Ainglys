@@ -128,6 +128,10 @@ def authenticate(api_key: str | None) -> APIPrincipal | None:
 
 def required_scope(method: str, path: str) -> str | None:
     """Route-to-scope policy. Unknown protected routes must fail closed."""
+    if method == "GET" and (path == "/jobs" or re.fullmatch(r"/jobs/[0-9a-f]{32}", path)):
+        return "read"
+    if method == "POST" and (path == "/jobs" or re.fullmatch(r"/jobs/[0-9a-f]{32}/cancel", path)):
+        return "train"
     if method == "GET" and path in {"/status", "/models"}:
         return "read"
     if method == "POST" and path == "/predict":
