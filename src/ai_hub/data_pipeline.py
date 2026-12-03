@@ -94,6 +94,8 @@ class DataValidator:
         Returns:
             DataQualityReport with validation results
         """
+        if not df.columns.is_unique:
+            raise ValueError("Data quality requires unique column labels")
         total_records = len(df)
         missing_values = {}
         outliers = {}
@@ -131,7 +133,8 @@ class DataValidator:
                     )
 
         # Calculate valid records
-        valid_records = total_records - duplicates - sum(missing_values.values())
+        invalid = df.isna().any(axis=1) | df.duplicated()
+        valid_records = 0 if schema_violations else int((~invalid).sum())
 
         return DataQualityReport(
             total_records=total_records,
