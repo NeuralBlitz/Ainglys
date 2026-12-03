@@ -184,20 +184,20 @@ class LatencyBenchmark:
 
         # Synchronize if using CUDA
         if torch.device(device).type == "cuda":
-            torch.cuda.synchronize()
+            torch.cuda.synchronize(device)
 
         # Benchmark
         latencies = []
         with torch.no_grad():
             for _ in range(num_iterations):
                 if torch.device(device).type == "cuda":
-                    torch.cuda.synchronize()
+                    torch.cuda.synchronize(device)
 
                 start = time.perf_counter()
                 _ = model(input_data)
 
                 if torch.device(device).type == "cuda":
-                    torch.cuda.synchronize()
+                    torch.cuda.synchronize(device)
 
                 end = time.perf_counter()
                 latencies.append((end - start) * 1000)  # Convert to ms
@@ -271,7 +271,7 @@ class ThroughputBenchmark:
                 num_inferences += input_data.shape[0]
 
                 if torch.device(device).type == "cuda":
-                    torch.cuda.synchronize()
+                    torch.cuda.synchronize(device)
 
         elapsed = time.perf_counter() - start_time
         throughput = num_inferences / elapsed
