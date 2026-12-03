@@ -10,6 +10,7 @@ Extends basic visualization with:
 - Training animations
 """
 
+import math
 import numpy as np
 import torch
 import torch.nn as nn
@@ -60,6 +61,7 @@ class AnimationConfig:
     duration: int = 5  # seconds
     dpi: int = 150
     figsize: Tuple[int, int] = (10, 6)
+    max_frames: int = 1000
 
 
 class TrainingAnimator:
@@ -67,12 +69,18 @@ class TrainingAnimator:
 
     def __init__(self, config: Optional[AnimationConfig] = None):
         self.config = config or AnimationConfig()
+        if type(self.config.max_frames) is not int or not 2 <= self.config.max_frames <= 10000:
+            raise ValueError("Invalid animation frame limit")
         self.frames: List[Dict[str, Any]] = []
 
     def add_frame(
         self, epoch: int, metrics: Dict[str, float], model_state: Optional[Dict] = None
     ):
         """Add a frame to the animation."""
+        if type(epoch) is not int or epoch < 0 or any(not math.isfinite(value) for value in metrics.values()):
+            raise ValueError("Invalid animation metrics")
+        if len(self.frames) >= self.config.max_frames:
+            raise ValueError("Animation frame capacity exhausted")
         self.frames.append(
             {
                 "epoch": epoch,
