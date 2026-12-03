@@ -5,6 +5,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 import hashlib
+import re
+from uuid import uuid4
 
 
 class ModelVersioning:
@@ -15,6 +17,11 @@ class ModelVersioning:
         self.versions_dir.mkdir(parents=True, exist_ok=True)
         self.metadata_file = self.versions_dir / "versions.json"
         self._load_metadata()
+
+    @staticmethod
+    def _validate_version(version):
+        if not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", version) or ".." in version:
+            raise ValueError("Invalid model version")
 
     def _load_metadata(self):
         if self.metadata_file.exists():
@@ -40,15 +47,18 @@ class ModelVersioning:
     ) -> str:
         """Save a new model version."""
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        version = version_name or f"v{timestamp}"
+        version = version_name if version_name is not None else f"v{timestamp}_{uuid4().hex[:12]}"
+        self._validate_version(version)
+        if self.get_version(version) is not None:
+            raise ValueError("Model version already exists")
 
         version_dir = self.versions_dir / version
-        version_dir.mkdir(parents=True, exist_ok=True)
+        version_dir.mkdir(parents=True, exist_ok=False)
 
         dest_path = version_dir / "model.pt"
         shutil.copy2(model_path, dest_path)
 
-        model_hash = self._compute_hash(model_path)
+        model_hash = self._compute_hash(str(dest_path))
 
         version_info = {
             "version": version,
@@ -77,11 +87,23 @@ class ModelVersioning:
 
     def load_version(self, version: str) -> Optional[str]:
         """Get the path to a model version."""
+        self._validate_version(version)
         v = self.get_version(version)
-        return v["model_file"] if v else None
+        if not v:
+            return None
+        path = self.versions_dir / version / "model.pt"
+        if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+            raise ValueError("Invalid model version artifact")
+        return str(path)
 
     def delete_version(self, version: str) -> bool:
         """Delete a version."""
+        self._validate_version(version)
+        if self.get_version(version) is None:
+            return False
+        version_dir = self.versions_dir / version
+        if version_dir.is_symlink():
+            raise ValueError("Invalid model version directory")
         versions = self.metadata.get("versions", [])
         self.metadata["versions"] = [v for v in versions if v["version"] != version]
         self._save_metadata()
