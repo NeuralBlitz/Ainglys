@@ -124,32 +124,25 @@ class SaliencyAnalyzer:
         Returns:
             Integrated gradients attribution
         """
-        # Baseline (zero or random)
-        baseline = torch.zeros_like(input_tensor)
-
-        # Scale inputs and compute gradients
-        scaled_inputs = [
-            baseline + (float(i) / n_steps) * (input_tensor - baseline)
-            for i in range(n_steps + 1)
-        ]
-
-        gradients = []
-        for scaled_input in scaled_inputs:
-            scaled_input.requires_grad_(True)
-            output = self.model(scaled_input)
-
+        if type(n_steps) is not int or not 1 <= n_steps <= 1000:
+            raise ValueError("Integrated gradients requires 1-1000 steps")
+        original = input_tensor.detach()
+        with torch.no_grad():
+            scores = self.model(original)
+            if scores.ndim != 2 or scores.shape[0] != 1:
+                raise ValueError("Integrated gradients requires one classification sample")
             if target_class is None:
-                target_class = output.argmax(dim=1).item()
-
-            self.model.zero_grad()
-            output[0, target_class].backward()
-            gradients.append(scaled_input.grad.data.clone())
-
-        # Average gradients
-        avg_gradients = torch.stack(gradients).mean(dim=0)
-
-        # Integrated gradients
-        integrated_grads = (input_tensor - baseline) * avg_gradients
+                target_class = int(scores.argmax(dim=1).item())
+        if type(target_class) is not int or not 0 <= target_class < scores.shape[1]:
+            raise ValueError("Invalid attribution class")
+        # Integrate one fixed endpoint target along the straight zero-baseline path.
+        gradient_sum = torch.zeros_like(original)
+        for i in range(n_steps + 1):
+            scaled = (original * (i / n_steps)).requires_grad_(True)
+            score = self.model(scaled)[0, target_class]
+            grad = torch.autograd.grad(score, scaled)[0]
+            gradient_sum += grad * (0.5 if i in (0, n_steps) else 1.0)
+        integrated_grads = original * (gradient_sum / n_steps)
 
         # Take absolute and sum over channels
         if len(integrated_grads.shape) == 4:
