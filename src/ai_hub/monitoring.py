@@ -386,6 +386,14 @@ class ModelMonitor:
         **custom_metrics,
     ):
         """Log model performance metrics."""
+        for value in (accuracy, precision, recall, f1_score):
+            if value is not None and (not np.isfinite(value) or not 0 <= value <= 1):
+                raise ValueError("Classification metrics must be within [0, 1]")
+        for value in (latency_ms, throughput):
+            if value is not None and (not np.isfinite(value) or value < 0):
+                raise ValueError("Resource metrics must be finite and nonnegative")
+        if any(not np.isfinite(value) for value in custom_metrics.values()):
+            raise ValueError("Custom metrics must be finite")
         metrics = PerformanceMetrics(
             timestamp=datetime.now(),
             accuracy=accuracy,
