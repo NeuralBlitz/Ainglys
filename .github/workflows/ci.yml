@@ -130,11 +130,34 @@ jobs:
           test "$code" = 401
           code=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H "X-API-Key: $CI_READ_TOKEN" -H "Content-Type: application/json" -d '{}' http://127.0.0.1:8000/train)
           test "$code" = 403
+      - name: Verify opt-in persistent quota Compose configuration
+        run: docker compose -f docker-compose.yml -f compose.persistent-quota.yml config --quiet
+      - name: Verify durable quota enforcement and volume persistence
+        env:
+          AI_HUB_REQUESTS_PER_MINUTE: "1"
+          AI_HUB_TRAININGS_PER_MINUTE: "1"
+        run: |
+          compose_quota() { docker compose -f docker-compose.yml -f compose.persistent-quota.yml "$@"; }
+          compose_quota up -d --no-deps --no-build --force-recreate api
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8000/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent -H "X-API-Key: $AI_HUB_API_KEY" http://127.0.0.1:8000/models
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' -H "X-API-Key: $AI_HUB_API_KEY" http://127.0.0.1:8000/models)
+          test "$code" = 429
+          compose_quota up -d --no-deps --no-build --force-recreate api
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8000/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health
+          compose_quota exec -T api python -c 'import os, sqlite3; db=sqlite3.connect(os.environ["AI_HUB_QUOTA_DB"]); assert db.execute("SELECT count(*) FROM quota_events").fetchone()[0] == 1'
       - name: Capture logs and remove container
         if: always()
         run: |
           docker compose logs api || true
-          docker compose --profile ui down -v --remove-orphans
+          docker compose -f docker-compose.yml -f compose.persistent-quota.yml --profile ui down -v --remove-orphans
   core-tests:
     name: Core smoke tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
