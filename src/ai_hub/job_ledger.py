@@ -128,6 +128,29 @@ class JobLedger:
             raise ValueError("Invalid claim token")
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
+    @classmethod
+    def _validate_json_value(cls, value, depth=0):
+        # Reject coercions that can collapse different Python specifications
+        # to the same JSON digest, and bound nesting before serialization.
+        if depth > 32:
+            raise ValueError("Job spec nesting too deep")
+        if type(value) is dict:
+            for key, child in value.items():
+                if type(key) is not str:
+                    raise ValueError("Job spec object keys must be strings")
+                key.encode("utf-8")
+                cls._validate_json_value(child, depth + 1)
+        elif type(value) is list:
+            for child in value:
+                cls._validate_json_value(child, depth + 1)
+        elif type(value) is str:
+            value.encode("utf-8")
+        elif type(value) is float:
+            if not math.isfinite(value):
+                raise ValueError("Job spec numbers must be finite")
+        elif value is not None and type(value) not in (int, bool):
+            raise ValueError("Job spec must contain JSON values only")
+
     def submit(self, owner: str, spec: dict, *, request_key: str | None = None) -> Job:
         """Admit a job or return the existing record for an identical retry."""
         self._identity(owner)
@@ -136,6 +159,7 @@ class JobLedger:
         if not isinstance(spec, dict):
             raise ValueError("Job spec must be an object")
         try:
+            self._validate_json_value(spec)
             payload = json.dumps(spec, allow_nan=False, sort_keys=True, separators=(",", ":"))
         except (TypeError, ValueError, RecursionError) as exc:
             raise ValueError("Invalid job spec") from exc
