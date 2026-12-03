@@ -220,9 +220,10 @@ def health():
 
 @app.get("/status", dependencies=[Depends(require_api_key)])
 def status():
+    current = engine
     return {
-        "trained": engine is not None and engine.is_trained,
-        "model_loaded": engine is not None,
+        "trained": current is not None and current.is_trained,
+        "model_loaded": current is not None,
         "models_available": list(MODELS_DIR.glob("*.pt")),
     }
 
@@ -347,21 +348,21 @@ def train_supervised(request: SupervisedTrainRequest):
 
 @app.post("/predict", dependencies=[Depends(require_api_key)])
 def predict(request: PredictRequest):
-    global engine
-    if engine is None or not engine.is_trained:
+    current = engine
+    if current is None or not current.is_trained:
         raise HTTPException(
             status_code=400, detail="Model not trained. Call /train first."
         )
 
     try:
         X = torch.tensor(request.data, dtype=torch.float32)
-        if X.shape[1] != engine.model.layers[0].in_features:
+        if X.shape[1] != current.model.layers[0].in_features:
             raise HTTPException(
                 status_code=400,
-                detail=f"Expected input dimension {engine.model.layers[0].in_features}, got {X.shape[1]}",
+                detail=f"Expected input dimension {current.model.layers[0].in_features}, got {X.shape[1]}",
             )
 
-        outputs = engine.predict(X)
+        outputs = current.predict(X)
         predictions = torch.argmax(outputs, dim=1).tolist()
         probabilities = torch.softmax(outputs, dim=1).tolist()
 
@@ -372,26 +373,29 @@ def predict(request: PredictRequest):
         }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Model prediction failed")
+        raise HTTPException(status_code=500, detail="Prediction failed")
 
 
 @app.post("/save", dependencies=[Depends(require_api_key)])
 def save_model(request: SaveRequest):
-    global engine
-    if engine is None or not engine.is_trained:
-        raise HTTPException(status_code=400, detail="No trained model to save")
-
+    if not _training_lock.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Model update already in progress")
     try:
+        current = engine
+        if current is None or not current.is_trained:
+            raise HTTPException(status_code=400, detail="No trained model to save")
         model_path, metadata_path = _model_artifacts(request.model_name)
-        model_name = request.model_name
-        engine.save(str(model_path))
+        if any(path.exists() and not path.is_file() for path in (model_path, metadata_path)):
+            raise HTTPException(status_code=422, detail="Model artifacts must be regular files")
+        current.save(str(model_path))
 
         metadata = {
             "model_name": request.model_name,
-            "input_dim": engine.model.layers[0].in_features,
-            "hidden_dim": engine.model.layers[0].out_features,
-            "output_dim": engine.model.layers[2].out_features,
+            "input_dim": current.model.layers[0].in_features,
+            "hidden_dim": current.model.layers[0].out_features,
+            "output_dim": current.model.layers[2].out_features,
         }
 
         with open(metadata_path, "w") as f:
@@ -400,8 +404,11 @@ def save_model(request: SaveRequest):
         return {"status": "saved", "model_path": str(model_path)}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Model save failed")
+        raise HTTPException(status_code=500, detail="Model save failed")
+    finally:
+        _training_lock.release()
 
 
 @app.post("/load/{model_name}", dependencies=[Depends(require_api_key)])
@@ -462,6 +469,8 @@ def list_models():
 
 @app.delete("/models/{model_name}", dependencies=[Depends(require_api_key)])
 def delete_model(model_name: str):
+    if not _training_lock.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Model update already in progress")
     try:
         # Validate the route parameter at the API boundary before filesystem access.
         validate_model_name(model_name)
@@ -486,6 +495,8 @@ def delete_model(model_name: str):
     except Exception:
         logger.exception("Model deletion failed")
         raise HTTPException(status_code=500, detail="Model deletion failed")
+    finally:
+        _training_lock.release()
 
 
 def create_app() -> FastAPI:
