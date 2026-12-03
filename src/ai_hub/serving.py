@@ -18,7 +18,8 @@ import time
 import json
 from pathlib import Path
 import numpy as np
-from queue import Queue
+from queue import Queue, Full
+from uuid import uuid4
 import threading
 
 
@@ -32,6 +33,8 @@ class ServingConfig:
     model_cache_size: int = 5
     enable_batching: bool = True
     monitoring_enabled: bool = True
+    max_pending_requests: int = 256
+    response_timeout_seconds: float = 30.0
 
 
 @dataclass
@@ -68,6 +71,11 @@ class ModelServer:
 
     def __init__(self, config: Optional[ServingConfig] = None):
         self.config = config or ServingConfig()
+        if (not 1 <= self.config.max_pending_requests <= 10000
+                or not 0 < self.config.response_timeout_seconds <= 300
+                or not 1 <= self.config.batch_size <= 1024
+                or not 0 < self.config.max_latency_ms <= 10000):
+            raise ValueError("Invalid serving capacity or timeout")
         self.models: Dict[
             str, Dict[str, nn.Module]
         ] = {}  # {model_name: {version: model}}
@@ -75,7 +83,7 @@ class ModelServer:
         self.ab_test_configs: Dict[str, Dict] = {}
 
         # Batching
-        self.request_queue: Queue = Queue()
+        self.request_queue: Queue = Queue(maxsize=self.config.max_pending_requests)
         self.batch_thread: Optional[threading.Thread] = None
         self.running = False
 
@@ -124,12 +132,11 @@ class ModelServer:
         by_model = {}
         for req in requests:
             model_name = req.inputs.get("model_name", "default")
-            if model_name not in by_model:
-                by_model[model_name] = []
-            by_model[model_name].append(req)
+            version = req.inputs.get("version") or self._select_model_version(model_name, req)
+            by_model.setdefault((model_name, version), []).append(req)
 
         # Process each model group
-        for model_name, model_requests in by_model.items():
+        for (model_name, version), model_requests in by_model.items():
             try:
                 # Stack inputs
                 inputs = torch.stack(
@@ -137,7 +144,6 @@ class ModelServer:
                 )
 
                 # Get model version (with A/B testing)
-                version = self._select_model_version(model_name, model_requests[0])
                 model = self.models.get(model_name, {}).get(version)
 
                 if model is None:
@@ -250,35 +256,40 @@ class ModelServer:
         Returns:
             PredictionResponse
         """
-        request_id = f"req_{int(time.time() * 1000)}"
+        request_id = f"req_{uuid4().hex}"
+        if version is None:
+            version = self._select_model_version(model_name, PredictionRequest(request_id, {}, time.time()))
 
         # Direct prediction without batching
         if not self.config.enable_batching:
             return self._predict_single(data, model_name, version, request_id)
 
         # Queue for batching
+        if not self.running:
+            raise RuntimeError("Model server is stopped")
         response_container = {}
+        completed = threading.Event()
 
         def callback(response, error=None):
             if error:
                 response_container["error"] = error
             else:
                 response_container["response"] = response
+            completed.set()
 
         request = PredictionRequest(
             request_id=request_id,
-            inputs={"data": data, "model_name": model_name},
+            inputs={"data": data, "model_name": model_name, "version": version},
             timestamp=time.time(),
             callback=callback,
         )
 
-        self.request_queue.put(request)
-
-        # Wait for response
-        while (
-            "response" not in response_container and "error" not in response_container
-        ):
-            time.sleep(0.001)
+        try:
+            self.request_queue.put_nowait(request)
+        except Full as exc:
+            raise RuntimeError("Prediction queue is full") from exc
+        if not completed.wait(self.config.response_timeout_seconds):
+            raise TimeoutError("Prediction response deadline exceeded")
 
         if "error" in response_container:
             raise RuntimeError(response_container["error"])
