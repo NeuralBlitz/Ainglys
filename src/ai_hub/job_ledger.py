@@ -126,9 +126,29 @@ class JobLedger:
         if type(seconds) is not int or not 1 <= seconds <= MAX_LEASE_SECONDS:
             raise ValueError("Invalid lease duration")
 
-    @staticmethod
-    def _job(row):
-        return Job(row["id"], row["owner"], json.loads(row["spec"]),
+    @classmethod
+    def _stored_object(cls, payload, max_bytes):
+        try:
+            if not isinstance(payload, str) or len(payload.encode("utf-8")) > max_bytes:
+                raise ValueError("Invalid stored JSON size")
+            def unique(pairs):
+                obj = {}
+                for key, value in pairs:
+                    if key in obj:
+                        raise ValueError("Duplicate stored JSON field")
+                    obj[key] = value
+                return obj
+            obj = json.loads(payload, object_pairs_hook=unique)
+            if type(obj) is not dict:
+                raise ValueError("Stored value is not an object")
+            cls._validate_json_value(obj)
+            return obj
+        except (ValueError, RecursionError, TypeError) as exc:
+            raise JobStoreError("Stored job data is invalid") from exc
+
+    @classmethod
+    def _job(cls, row):
+        return Job(row["id"], row["owner"], cls._stored_object(row["spec"], MAX_SPEC_BYTES),
                    row["state"], bool(row["cancel_requested"]))
 
     @staticmethod
@@ -291,7 +311,7 @@ class JobLedger:
                 "SELECT r.payload FROM job_results r JOIN jobs j ON j.id=r.job_id "
                 "WHERE j.owner=? AND j.id=? AND j.state='succeeded'", (owner, job_id)
             ).fetchone()
-            return json.loads(row["payload"]) if row else None
+            return self._stored_object(row["payload"], MAX_RESULT_BYTES) if row else None
 
     def cancel(self, owner: str, job_id: str) -> bool:
         self._identity(owner)
