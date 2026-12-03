@@ -62,7 +62,8 @@ def inspect_core_config(config: dict[str, Any], *, include_ui: bool) -> list[str
     if unapproved:
         errors.append("Unexpected services in core Compose: " + ", ".join(sorted(unapproved)))
 
-    for name in sorted(requested & set(services)):
+    # If a supported optional service is present, audit it even when not requested.
+    for name in sorted(CORE_SERVICES & set(services)):
         service = services[name]
         if not isinstance(service, dict):
             errors.append(f"{name}: invalid service declaration")
