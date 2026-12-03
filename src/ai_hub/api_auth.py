@@ -17,6 +17,9 @@ def require_api_key(
     request: Request, provided: str | None = Security(_api_key_header)
 ) -> None:
     """Authenticate, authorize route scope, then consume a quota slot for the authenticated identity."""
+    if len(request.headers.getlist("X-API-Key")) > 1:
+        raise HTTPException(status_code=401, detail="Invalid API key",
+                            headers={"WWW-Authenticate": "APIKey"})
     try:
         principal = authenticate(provided)
     except IdentityConfigError:
