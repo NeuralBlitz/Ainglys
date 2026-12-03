@@ -87,6 +87,8 @@ class ResearchIntegration:
         Returns:
             Final composed architecture
         """
+        if any(type(dim) is not int or not 1 <= dim <= 4096 for dim in (input_dim, output_dim)):
+            raise ValueError("Invalid architecture dimensions")
         print("🚀 Starting Architecture Composition Pipeline...")
 
         # Step 1: ADAG Architecture Search
@@ -109,6 +111,10 @@ class ResearchIntegration:
                 "task": task_description or "unnamed",
                 "pipeline": "adag-anas-acml",
                 "architecture_type": type(architecture).__name__,
+                "implementation_status": "prototype_not_scientifically_verified",
+                "available_components": sorted(self.components),
+                "full_nas_executed": False,
+                "meta_learning_executed": False,
             }
         )
 
