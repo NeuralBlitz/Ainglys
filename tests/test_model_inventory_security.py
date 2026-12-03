@@ -123,6 +123,8 @@ def test_delete_regular_model_and_metadata(model_api):
 @pytest.mark.parametrize("bad", [
     b'{"input_dim":1,"input_dim":2,"hidden_dim":3,"output_dim":2}',
     b'{"input_dim":1,"hidden_dim":3,"output_dim":2,"extra":' + b'['*2000 + b']'*2000 + b'}',
+    b'{"input_dim":1,"hidden_dim":3,"output_dim":2,"extra":[]}',
+    b'{"input_dim":1,"hidden_dim":3,"output_dim":2,"extra":{}}',
     b'\xff',
 ])
 def test_ambiguous_or_recursive_metadata_never_crashes_inventory(model_api, bad):
