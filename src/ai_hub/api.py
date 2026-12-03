@@ -1,9 +1,10 @@
 import os
-from fastapi import FastAPI, HTTPException, UploadFile, File, Depends
+from fastapi import FastAPI, HTTPException, UploadFile, File, Depends, Request, Header, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, field_validator, ValidationError
+from pydantic import BaseModel, ConfigDict, field_validator, ValidationError
 from typing import List, Optional, Dict, Any
 import torch
+import hashlib
 import json
 import math
 import threading
@@ -11,6 +12,7 @@ import logging
 from .ml_engine import MLEngine
 from .supervised import SupervisedTrainRequest, stratified_holdout_indices
 from .api_auth import require_api_key, validate_model_name
+from .job_ledger import JobLedger, JobCapacityError, JobConflictError, JobStoreError
 from pathlib import Path
 
 app = FastAPI(title="AI Hub API", version="0.1.0")
@@ -43,6 +45,104 @@ class TrainRequest(BaseModel):
         if not 1e-7 <= value <= 1:
             raise ValueError("learning_rate must be between 1e-7 and 1")
         return value
+
+
+class JobSubmission(TrainRequest):
+    """Typed synthetic-training specification; admission only, no execution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+def _job_owner(request: Request) -> str:
+    # Separate HTTP principals from trusted internal ledger owner identifiers.
+    # The authenticated principal, not a supplied body field, determines ownership.
+    return hashlib.sha256(
+        ("ainglys-http-scoped:" + request.state.api_client_id).encode("utf-8")
+    ).hexdigest()
+
+
+def _job_ledger() -> JobLedger:
+    path = os.environ.get("AI_HUB_JOB_DB")
+    if not path:
+        raise HTTPException(status_code=503, detail="Job admission is not enabled")
+    try:
+        return JobLedger(path)
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Job ledger configuration is invalid")
+
+
+def _job_view(job):
+    # Do not expose stored specifications, internal owners, or worker credentials.
+    return {"id": job.id, "state": job.state, "cancel_requested": job.cancel_requested}
+
+
+@app.post("/jobs", dependencies=[Depends(require_api_key)])
+def submit_job(
+    request: Request,
+    spec: JobSubmission,
+    request_key: str = Header(
+        ..., alias="Idempotency-Key", min_length=1, max_length=64,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+    ),
+):
+    """Durably admit a synthetic-training job without starting execution."""
+    ledger = _job_ledger()
+    try:
+        job = ledger.submit(
+            _job_owner(request),
+            {"kind": "synthetic_train", **spec.model_dump(mode="json")},
+            request_key=request_key,
+        )
+    except JobConflictError:
+        raise HTTPException(status_code=409, detail="Idempotency key conflicts with existing job")
+    except JobCapacityError:
+        raise HTTPException(status_code=429, detail="Job admission capacity exhausted")
+    except JobStoreError:
+        raise HTTPException(status_code=503, detail="Job ledger unavailable")
+    return _job_view(job)
+
+
+@app.get("/jobs", dependencies=[Depends(require_api_key)])
+def list_jobs(
+    request: Request,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=4096),
+):
+    ledger = _job_ledger()
+    try:
+        jobs = ledger.list_owned(_job_owner(request), limit=limit, offset=offset)
+    except JobStoreError:
+        raise HTTPException(status_code=503, detail="Job ledger unavailable")
+    return {"jobs": [_job_view(job) for job in jobs], "count": len(jobs)}
+
+
+@app.get("/jobs/{job_id}", dependencies=[Depends(require_api_key)])
+def get_job(request: Request, job_id: str):
+    ledger = _job_ledger()
+    try:
+        job = ledger.get(_job_owner(request), job_id)
+    except JobStoreError:
+        raise HTTPException(status_code=503, detail="Job ledger unavailable")
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return _job_view(job)
+
+
+@app.post("/jobs/{job_id}/cancel", dependencies=[Depends(require_api_key)])
+def cancel_job(request: Request, job_id: str):
+    ledger = _job_ledger()
+    owner = _job_owner(request)
+    try:
+        if ledger.cancel(owner, job_id):
+            return {"id": job_id, "cancellation_requested": True}
+        job = ledger.get(owner, job_id)
+    except JobStoreError:
+        raise HTTPException(status_code=503, detail="Job ledger unavailable")
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.state == "cancelled":
+        return {"id": job_id, "cancellation_requested": True}
+    raise HTTPException(status_code=409, detail="Job is already terminal")
 
 
 class PredictRequest(BaseModel):
