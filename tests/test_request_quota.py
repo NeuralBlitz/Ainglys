@@ -114,3 +114,17 @@ def test_invalid_quota_configuration_fails_closed(api_client, monkeypatch):
     monkeypatch.setenv("AI_HUB_REQUESTS_PER_MINUTE", "2")
     monkeypatch.setenv("AI_HUB_TRAININGS_PER_MINUTE", "3")
     assert api_client.get("/models").status_code == 503
+
+
+def test_clock_is_sampled_under_quota_lock():
+    quota = RequestQuota()
+
+    def clock():
+        # Sampling outside the lock permits out-of-order timestamps in the
+        # deque when threads are scheduled between sampling and insertion.
+        assert quota._lock.locked()
+        return 100.0
+
+    quota._clock = clock
+    assert quota.check(KEY, training=True, request_limit=1, training_limit=1) is None
+    assert quota.check(KEY, training=True, request_limit=1, training_limit=1) == 60

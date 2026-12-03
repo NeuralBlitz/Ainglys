@@ -151,13 +151,14 @@ AI Hub is a research-oriented machine learning platform that combines:
 
 Ainglys can authenticate up to 32 independently provisioned client keys using an optional `AI_HUB_API_KEYS_JSON` registry of SHA-256 fingerprints and explicit route scopes. Configure read-only, inference, training and model-management clients separately; attempts outside an enrolled client's permissions return HTTP **403**. Invalid/empty keyring configuration fails closed with **503** and **never** falls back to the legacy key.
 
-The existing `AI_HUB_API_KEY` one-key mode remains the default for compatibility. When the scoped registry is configured, that shared key is **not** accepted by the server unless also explicitly enrolled. Per-key request budgets remain process-local.
+The existing `AI_HUB_API_KEY` one-key mode remains the default for compatibility. When the scoped registry is configured, that shared key is **not** accepted by the server unless also explicitly enrolled. Per-client-ID request budgets in scoped mode remain process-local.
+The existing `AI_HUB_API_KEY` one-key mode remains the default for compatibility. When the scoped registry is configured, that shared key is **not** accepted by the server unless also explicitly enrolled. Default per-key request budgets remain process-local; the optional SQLite backend coordinates admission across processes on one host.
 
 See [Scoped API Keys: setup, permissions, Docker opt-in and revocation](docs/SCOPED_API_KEYS.md) for safe token provisioning and honest limitations. Full production identity management, distributed quotas, permissions auditing and controlled secret rotation remain work in progress.
 
 ## Authenticated request budgets (single-process)
 
-The Ainglys API applies fail-closed request budgets **after** validating `X-API-Key`. Limits are process-local, shared by every client using the same configured key, and reset on key rotation. The unauthenticated `/health` and `/` endpoints are not metered.
+The Ainglys API applies fail-closed request budgets **after** validating `X-API-Key`. Limits are process-local. Legacy shared-key mode resets its budget on key rotation; scoped mode preserves budgets across token rotation for the same client ID within the running process. The unauthenticated `/health` and `/` endpoints are not metered.
 
 | Environment setting | Default | Permitted range |
 | --- | ---: | --- |
@@ -173,7 +174,7 @@ export AI_HUB_REQUESTS_PER_MINUTE=600
 export AI_HUB_TRAININGS_PER_MINUTE=60
 ```
 
-These controls protect **one API process only**. They are not a distributed quota, a multi-user rate policy, an identity system, or a resource-consumption guarantee. For multiworker/public deployments, implement a centralized store or gateway limiter, per-principal accounting, scoped authorization, maximum job-runtime enforcement and operational monitoring before claiming production readiness. See [security issue #3](https://github.com/NeuralBlitz/Ainglys/issues/3).
+By default these controls protect **one API process only**. The optional [persistent SQLite quota backend](docs/PERSISTENT_QUOTAS.md) coordinates admission across processes sharing a local database on one trusted host. They are not a distributed quota, a multi-user rate policy, an identity system, or a resource-consumption guarantee. For multiworker/public deployments, implement a centralized store or gateway limiter, per-principal accounting, scoped authorization, maximum job-runtime enforcement and operational monitoring before claiming production readiness. See [security issue #3](https://github.com/NeuralBlitz/Ainglys/issues/3).
 
 ## API authentication (required)
 
@@ -785,7 +786,7 @@ The application currently demonstrates training with synthetic random labels; th
 
 1. **Authentication**: Sensitive endpoints require a 32+-character `AI_HUB_API_KEY`; JWT helper functions are separate from the API route guard.
 2. **API Keys**: Use strong API keys for service accounts
-3. **Rate Limiting**: Full request quotas and persistent distributed rate limiting remain to be implemented.
+3. **Rate Limiting**: Persistent single-host request quotas are available as an opt-in backend; multi-host distributed rate limiting and compute/storage budgets remain outstanding.
 4. **Path Sanitization**: API model identifiers are validated; other file-processing modules require independent review.
 5. **Secure torch.load()**: Core model loading uses `weights_only=True`; audit all additional model/data loaders.
 6. **HTTPS**: TLS termination, restricted network access, and complete reverse-proxy configuration must be verified before public deployment.

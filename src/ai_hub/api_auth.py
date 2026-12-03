@@ -5,6 +5,7 @@ import re
 from fastapi import HTTPException, Request, Security
 
 from .request_quota import request_quota, principal_request_quotas
+from .persistent_quota import PersistentRequestQuota, QuotaStoreError
 from .api_principals import authenticate, required_scope, IdentityConfigError
 from fastapi.security import APIKeyHeader
 
@@ -15,7 +16,7 @@ _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 def require_api_key(
     request: Request, provided: str | None = Security(_api_key_header)
 ) -> None:
-    """Authenticate, authorize route scope, then consume a per-key quota slot."""
+    """Authenticate, authorize route scope, then consume a quota slot for the authenticated identity."""
     try:
         principal = authenticate(provided)
     except IdentityConfigError:
@@ -43,7 +44,20 @@ def require_api_key(
         raise HTTPException(status_code=503, detail="API quota configuration is invalid")
 
     training = required == "train"
-    if principal.legacy:
+    quota_db = os.environ.get("AI_HUB_QUOTA_DB")
+    if quota_db is not None:
+        # Namespace legacy and scoped identities; never persist a raw token.
+        identity = "legacy" if principal.legacy else "scoped:" + principal.client_id
+        try:
+            wait = PersistentRequestQuota(quota_db).check(
+                identity, training=training,
+                request_limit=request_limit, training_limit=training_limit,
+            )
+        except QuotaStoreError:
+            raise HTTPException(
+                status_code=503, detail="API quota store is unavailable"
+            )
+    elif principal.legacy:
         # Preserve the existing single-key quota behavior for deployments
         # without AI_HUB_API_KEYS_JSON.
         wait = request_quota.check(
@@ -52,7 +66,7 @@ def require_api_key(
         )
     else:
         wait = principal_request_quotas.check(
-            provided, training=training,
+            principal.client_id, training=training,
             request_limit=request_limit, training_limit=training_limit,
         )
     if wait is not None:
