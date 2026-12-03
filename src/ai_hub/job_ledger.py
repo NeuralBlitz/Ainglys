@@ -133,7 +133,7 @@ class JobLedger:
 
     @staticmethod
     def _token_hash(token: str):
-        if not isinstance(token, str) or len(token) != 64:
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token):
             raise ValueError("Invalid claim token")
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -265,6 +265,7 @@ class JobLedger:
             if outcome != "succeeded" or not isinstance(result, dict):
                 raise ValueError("Results require successful completion and a JSON object")
             try:
+                self._validate_json_value(result)
                 payload = json.dumps(result, allow_nan=False, sort_keys=True, separators=(",", ":"))
             except (TypeError, ValueError, RecursionError) as exc:
                 raise ValueError("Invalid job result") from exc
