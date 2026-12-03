@@ -179,9 +179,11 @@ class ModelRegistry:
             version = self._generate_version(model_name)
         version = self._safe_component(version)
 
-        # Save model
+        # A published version must never be silently overwritten.
+        if any(record.version_id == version for record in self.index.get(model_name, [])):
+            raise ValueError("Model version already registered")
         version_dir = self.versions_dir / model_name / version
-        version_dir.mkdir(parents=True, exist_ok=True)
+        version_dir.mkdir(parents=True, exist_ok=False)
 
         model_path = version_dir / "model.pt"
         torch.save(model.state_dict(), model_path)
@@ -305,6 +307,8 @@ class ModelRegistry:
 
     def get_model_card(self, model_name: str, version: str) -> Optional[ModelCard]:
         """Get model card for a version."""
+        model_name = self._safe_component(model_name)
+        version = self._safe_component(version)
         card_path = self.cards_dir / f"{model_name}_{version}_card.json"
 
         if not card_path.exists():
@@ -364,6 +368,9 @@ class ModelRegistry:
         Returns:
             Test ID
         """
+        test_name = self._safe_component(test_name)
+        if not 0 <= traffic_split <= 1:
+            raise ValueError("Traffic split must be between zero and one")
         test_config = {
             "test_id": f"ab_{test_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
             "name": test_name,
@@ -384,6 +391,7 @@ class ModelRegistry:
 
     def get_ab_test_config(self, test_id: str) -> Optional[Dict]:
         """Get A/B test configuration."""
+        test_id = self._safe_component(test_id)
         test_path = self.ab_tests_dir / f"{test_id}.json"
 
         if not test_path.exists():
