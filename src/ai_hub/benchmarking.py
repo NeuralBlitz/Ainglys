@@ -16,6 +16,8 @@ Example:
 """
 
 import time
+import math
+import platform
 import torch
 import torch.nn as nn
 import numpy as np
@@ -95,7 +97,7 @@ class SystemProfiler:
             "cpu_freq_mhz": psutil.cpu_freq().current if psutil.cpu_freq() else None,
             "memory_total_gb": psutil.virtual_memory().total / 1e9,
             "memory_available_gb": psutil.virtual_memory().available / 1e9,
-            "python_version": torch.__version__,
+            "python_version": platform.python_version(),
             "torch_version": torch.__version__,
             "cuda_available": torch.cuda.is_available(),
         }
@@ -146,6 +148,8 @@ class LatencyBenchmark:
     """Benchmark model inference latency."""
 
     def __init__(self, warmup_iterations: int = 10):
+        if type(warmup_iterations) is not int or warmup_iterations < 0:
+            raise ValueError("Warmup iterations must be nonnegative")
         self.warmup_iterations = warmup_iterations
 
     def benchmark(
@@ -167,6 +171,8 @@ class LatencyBenchmark:
         Returns:
             BenchmarkResult with latency statistics
         """
+        if type(num_iterations) is not int or num_iterations < 1:
+            raise ValueError("Latency iterations must be positive")
         model = model.to(device)
         model.eval()
         input_data = input_data.to(device)
@@ -177,21 +183,21 @@ class LatencyBenchmark:
                 _ = model(input_data)
 
         # Synchronize if using CUDA
-        if device == "cuda":
-            torch.cuda.synchronize()
+        if torch.device(device).type == "cuda":
+            torch.cuda.synchronize(device)
 
         # Benchmark
         latencies = []
         with torch.no_grad():
             for _ in range(num_iterations):
-                if device == "cuda":
-                    torch.cuda.synchronize()
+                if torch.device(device).type == "cuda":
+                    torch.cuda.synchronize(device)
 
                 start = time.perf_counter()
                 _ = model(input_data)
 
-                if device == "cuda":
-                    torch.cuda.synchronize()
+                if torch.device(device).type == "cuda":
+                    torch.cuda.synchronize(device)
 
                 end = time.perf_counter()
                 latencies.append((end - start) * 1000)  # Convert to ms
@@ -243,6 +249,12 @@ class ThroughputBenchmark:
         model = model.to(device)
         model.eval()
 
+        if not math.isfinite(duration_seconds) or duration_seconds <= 0:
+            raise ValueError("Benchmark duration must be positive and finite")
+        if type(batch_size) is not int or batch_size < 1 or input_data.ndim < 1 or input_data.shape[0] < 1:
+            raise ValueError("Invalid benchmark batch")
+        if input_data.shape[0] not in {1, batch_size}:
+            raise ValueError("Input batch must contain one sample or match batch_size")
         # Expand input to batch size if needed
         if input_data.shape[0] == 1 and batch_size > 1:
             input_data = input_data.repeat(batch_size, *([1] * (input_data.dim() - 1)))
@@ -256,10 +268,10 @@ class ThroughputBenchmark:
         with torch.no_grad():
             while time.perf_counter() - start_time < duration_seconds:
                 _ = model(input_data)
-                num_inferences += batch_size
+                num_inferences += input_data.shape[0]
 
-                if device == "cuda":
-                    torch.cuda.synchronize()
+                if torch.device(device).type == "cuda":
+                    torch.cuda.synchronize(device)
 
         elapsed = time.perf_counter() - start_time
         throughput = num_inferences / elapsed
