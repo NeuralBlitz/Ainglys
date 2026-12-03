@@ -31,6 +31,8 @@ def backup_state(source: Path, destination: Path, *, timeout: float = 30) -> Non
                 src.backup(dst, pages=128, progress=progress, sleep=0.05)
                 if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                     raise ValueError("Backup integrity check failed")
+                if dst.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise ValueError("Backup foreign key integrity check failed")
                 dst.commit()
         with temporary.open("rb") as stream:
             os.fsync(stream.fileno())
