@@ -60,6 +60,19 @@ def decode_dataset(payload: bytes, format_name: str) -> Any:
         raise ValueError("Dataset snapshot is missing or exceeds the allowed size")
     if format_name == "npy":
         # NumPy's .npy loader avoids arbitrary unpickling when this is False.
+        import math
+        stream = BytesIO(payload)
+        version = np.lib.format.read_magic(stream)
+        readers = {(1, 0): np.lib.format.read_array_header_1_0,
+                   (2, 0): np.lib.format.read_array_header_2_0}
+        if version not in readers:
+            raise ValueError("Unsupported NumPy snapshot header")
+        shape, _, dtype = readers[version](stream, max_header_size=10_000)
+        if dtype.hasobject or dtype.itemsize <= 0 or any(n < 0 or n > MAX_DATASET_BYTES for n in shape):
+            raise ValueError("Invalid NumPy snapshot layout")
+        size = math.prod(shape) * dtype.itemsize
+        if size > MAX_DATASET_BYTES or size != len(payload) - stream.tell():
+            raise ValueError("NumPy snapshot size does not match header")
         data = np.load(BytesIO(payload), allow_pickle=False, max_header_size=10_000)
         if not isinstance(data, np.ndarray) or data.dtype.hasobject:
             raise ValueError("Invalid NumPy snapshot")
