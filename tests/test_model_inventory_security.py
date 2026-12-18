@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import ai_hub.api as api_module
@@ -123,6 +124,8 @@ def test_delete_regular_model_and_metadata(model_api):
 @pytest.mark.parametrize("bad", [
     b'{"input_dim":1,"input_dim":2,"hidden_dim":3,"output_dim":2}',
     b'{"input_dim":1,"hidden_dim":3,"output_dim":2,"extra":' + b'['*2000 + b']'*2000 + b'}',
+    b'{"input_dim":1,"hidden_dim":3,"output_dim":2,"extra":[]}',
+    b'{"input_dim":1,"hidden_dim":3,"output_dim":2,"extra":{}}',
     b'\xff',
 ])
 def test_ambiguous_or_recursive_metadata_never_crashes_inventory(model_api, bad):
@@ -133,3 +136,46 @@ def test_ambiguous_or_recursive_metadata_never_crashes_inventory(model_api, bad)
     assert response.status_code == 200
     assert "metadata" not in response.json()["models"][0]
     assert client.post("/load/safe").status_code == 422
+
+
+@pytest.mark.parametrize("extra", [
+    pytest.param([1, "label"], id="nonempty-array"),
+    pytest.param({"version": 1}, id="nonempty-object"),
+    pytest.param({"versions": [1, 2]}, id="mixed-nesting"),
+])
+def test_model_metadata_rejects_containers_in_unknown_fields(tmp_path, extra):
+    sidecar = tmp_path / "sample.json"
+    sidecar.write_text(json.dumps({
+        "model_name": "sample",
+        "input_dim": 3,
+        "hidden_dim": 4,
+        "output_dim": 2,
+        "version": 1,
+        "extra": extra,
+    }), encoding="utf-8")
+
+    with pytest.raises(HTTPException) as error:
+        api_module._load_model_metadata("sample", sidecar)
+
+    assert error.value.status_code == 422
+    assert error.value.detail == "Invalid model metadata"
+
+
+def test_model_metadata_accepts_and_omits_unknown_scalar_fields(tmp_path):
+    sidecar = tmp_path / "sample.json"
+    expected = {
+        "model_name": "sample",
+        "input_dim": 3,
+        "hidden_dim": 4,
+        "output_dim": 2,
+    }
+    sidecar.write_text(json.dumps({
+        **expected,
+        "label": '{"versions": [1, 2]}',
+        "version": 1,
+        "score": 0.5,
+        "archived": False,
+        "notes": None,
+    }), encoding="utf-8")
+
+    assert api_module._load_model_metadata("sample", sidecar) == expected

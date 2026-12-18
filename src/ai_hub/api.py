@@ -210,7 +210,7 @@ def _load_model_metadata(name: str, metadata_path: Path) -> dict:
             key not in metadata for key in ("input_dim", "hidden_dim", "output_dim")
         ):
             raise ValueError("Required model dimensions missing")
-        if metadata.get("model_name", name) != name:
+        # The saved sidecar is a flat scalar record. Do not depend on\n        # interpreter-specific JSON recursion limits to reject nested values.\n        if any(isinstance(value, (dict, list)) for value in metadata.values()):\n            raise ValueError("Model metadata must be flat")\n        if metadata.get("model_name", name) != name:
             raise ValueError("Model metadata does not match identifier")
         request = TrainRequest.model_validate(metadata)
         return {
