@@ -41,7 +41,7 @@ acca = "projects/acca/src/acca"
 [project.optional-dependencies]
 dev = [
     "pytest>=9.2.0",
-    "httpx>=0.24.0",
+    "httpx>=0.29.0",
     "pytest-cov>=5.0.0",
 ]
 
