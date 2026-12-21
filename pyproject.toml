@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "torch>=2.15.0",
     "numpy>=2.4.6",
-    "fastapi>=0.165.0",
+    "fastapi>=0.168.3",
     "uvicorn>=0.56.0",
     "click>=8.5.1",
     "pydantic>=2.14.4",
