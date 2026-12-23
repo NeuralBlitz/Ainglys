@@ -163,14 +163,17 @@ class PipelineStage(ABC):
 
     def run(self, data: Any) -> Any:
         """Run stage with timing."""
-        start = time.time()
-        result = self.execute(data)
-        self.execution_time_ms = (time.time() - start) * 1000
-
-        if hasattr(result, "__len__"):
-            self.records_processed = len(result)
-
-        return result
+        start = time.perf_counter()
+        self.records_processed = 0
+        try:
+            result = self.execute(data)
+            try:
+                self.records_processed = len(result)
+            except TypeError:
+                pass
+            return result
+        finally:
+            self.execution_time_ms = (time.perf_counter() - start) * 1000
 
     def to_dict(self) -> Dict:
         """Convert to dictionary."""
