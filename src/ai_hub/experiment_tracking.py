@@ -5,6 +5,8 @@ Supports MLflow and Weights & Biases for comprehensive experiment management.
 """
 
 import json
+import os
+import tempfile
 import math
 import re
 from uuid import uuid4
@@ -304,8 +306,16 @@ class ExperimentTracker:
         run_dir.mkdir(parents=True, exist_ok=True)
 
         run_file = run_dir / "run.json"
-        with open(run_file, "w") as f:
-            json.dump(asdict(run), f, indent=2)
+        payload = json.dumps(asdict(run), indent=2, allow_nan=False)
+        fd, temporary = tempfile.mkstemp(prefix=".run-", dir=run_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temporary, run_file)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     def get_run_history(self) -> List[ExperimentRun]:
         """Get history of all runs."""
