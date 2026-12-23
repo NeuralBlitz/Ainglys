@@ -340,7 +340,11 @@ class DatasetLineage:
 
         # Trace back through parents
         current = version.parent_version
+        seen = {version_id}
         while current:
+            if current in seen:
+                raise ValueError("Cyclic dataset lineage")
+            seen.add(current)
             parent = self.repo.versions.get(current)
             if parent:
                 lineage["ancestors"].append(
@@ -363,13 +367,19 @@ class DatasetLineage:
         # Collect all ancestors of version_a
         current = version_a
         while current:
+            if current in ancestors_a:
+                raise ValueError("Cyclic dataset lineage")
             ancestors_a.add(current)
             version = self.repo.versions.get(current)
             current = version.parent_version if version else None
 
         # Check ancestors of version_b
         current = version_b
+        seen = set()
         while current:
+            if current in seen:
+                raise ValueError("Cyclic dataset lineage")
+            seen.add(current)
             if current in ancestors_a:
                 return current
             version = self.repo.versions.get(current)
