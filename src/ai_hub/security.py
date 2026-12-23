@@ -10,6 +10,8 @@ from functools import wraps
 import hashlib
 import secrets
 import os
+import threading
+import time
 import torch
 import jwt
 from fastapi import HTTPException, Security, Depends
@@ -295,6 +297,8 @@ def log_api_key_usage(api_key: str):
 
 # Rate limiting (simple in-memory implementation)
 rate_limit_db: Dict[str, Dict] = {}
+_rate_limit_lock = threading.Lock()
+MAX_RATE_LIMIT_IDENTITIES = 1024
 
 
 def check_rate_limit(
@@ -311,27 +315,25 @@ def check_rate_limit(
     Returns:
         True if allowed, False if rate limited
     """
-    now = datetime.utcnow()
-
-    if identifier not in rate_limit_db:
-        rate_limit_db[identifier] = {"requests": 1, "window_start": now}
+    if (not isinstance(identifier, str) or not 1 <= len(identifier) <= 256
+            or type(max_requests) is not int or max_requests < 1
+            or type(window_seconds) is not int or not 1 <= window_seconds <= 86400):
+        raise ValueError("Invalid rate limit settings")
+    key = hashlib.sha256(identifier.encode("utf-8")).hexdigest()
+    with _rate_limit_lock:
+        now = time.monotonic()
+        for stale in [k for k, v in rate_limit_db.items() if now >= v["expires"]]:
+            del rate_limit_db[stale]
+        data = rate_limit_db.get(key)
+        if data is None:
+            if len(rate_limit_db) >= MAX_RATE_LIMIT_IDENTITIES:
+                return False
+            rate_limit_db[key] = {"requests": 1, "expires": now + window_seconds}
+            return True
+        if data["requests"] >= max_requests:
+            return False
+        data["requests"] += 1
         return True
-
-    data = rate_limit_db[identifier]
-    window_start = data["window_start"]
-
-    # Reset window if expired
-    if (now - window_start).total_seconds() > window_seconds:
-        data["requests"] = 1
-        data["window_start"] = now
-        return True
-
-    # Check limit
-    if data["requests"] >= max_requests:
-        return False
-
-    data["requests"] += 1
-    return True
 
 
 # Security headers middleware
