@@ -7,7 +7,7 @@ This is a bridge to an external identity system, not production IAM.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import os
@@ -29,7 +29,7 @@ class IdentityConfigError(ValueError):
 class APIPrincipal:
     client_id: str
     scopes: frozenset[str]
-    fingerprint: str
+    fingerprint: str = field(repr=False)
     legacy: bool = False
 
 
