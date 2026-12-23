@@ -2,15 +2,16 @@ import streamlit as st
 import requests
 import os
 
-_api_session = requests.Session()
-_api_session.headers.update({"X-API-Key": os.environ.get("AI_HUB_API_KEY", "")})
 import pandas as pd
 import json
 from typing import List, Dict, Any
 
 from ai_hub.dashboard_training import parse_supervised_upload, safe_training_api_base, MAX_UPLOAD_BYTES
 
-API_BASE = os.environ.get("AI_HUB_API_URL", "http://localhost:8000")
+from ai_hub.dashboard_transport import DashboardSession
+
+API_BASE = safe_training_api_base(os.environ.get("AI_HUB_API_URL", "http://localhost:8000"))
+_api_session = DashboardSession(API_BASE, os.environ.get("AI_HUB_API_KEY", ""))
 
 st.set_page_config(page_title="AI Hub", page_icon="🤖", layout="wide")
 
@@ -18,7 +19,7 @@ st.set_page_config(page_title="AI Hub", page_icon="🤖", layout="wide")
 def check_api():
     """Check if API is running."""
     try:
-        response = _api_session.get(f"{API_BASE}/", timeout=2)
+        response = _api_session.get(f"{API_BASE}/health", timeout=2)
         return response.status_code == 200
     except:
         return False
