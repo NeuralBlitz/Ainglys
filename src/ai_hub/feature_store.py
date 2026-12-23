@@ -160,6 +160,12 @@ class FeatureStore:
                         tags=meta.get("tags", []),
                         statistics=meta.get("statistics", {}),
                     )
+                for name, view in data.get("feature_views", {}).items():
+                    self.feature_views[name] = FeatureView(
+                        name=view["name"], features=list(view["features"]),
+                        description=view["description"],
+                        created_at=datetime.fromisoformat(view["created_at"]),
+                    )
 
     def _save_metadata(self):
         """Save metadata to storage."""
