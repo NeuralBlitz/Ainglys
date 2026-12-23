@@ -354,6 +354,9 @@ class FeatureStore:
         Returns:
             FeatureView object
         """
+        self._validate_identity(name)
+        if not features or len(set(features)) != len(features):
+            raise ValueError("Feature views require distinct nonempty feature names")
         # Validate features exist
         for feature in features:
             if feature not in self.metadata:
@@ -361,7 +364,7 @@ class FeatureStore:
 
         view = FeatureView(
             name=name,
-            features=features,
+            features=list(features),
             description=description,
             created_at=datetime.now(),
         )
