@@ -1,11 +1,16 @@
 """Bound buffered HTTP request bodies before JSON parsing by the application."""
+import asyncio
+import math
 from starlette.responses import JSONResponse
 
 MAX_BODY_BYTES = 4 * 1024 * 1024
 
 
 class RequestBodyLimit:
-    def __init__(self, app, max_bytes=MAX_BODY_BYTES):
+    def __init__(self, app, max_bytes=MAX_BODY_BYTES, timeout_seconds=15):
+        if not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= 120:
+            raise ValueError("Invalid request body deadline")
+        self.timeout_seconds = timeout_seconds
         if type(max_bytes) is not int or max_bytes < 1:
             raise ValueError("Invalid request body limit")
         self.app = app
@@ -30,8 +35,17 @@ class RequestBodyLimit:
                 await JSONResponse({"detail": "Request body too large"}, status_code=413)(scope, receive, send)
                 return
         body = bytearray()
+        deadline = asyncio.get_running_loop().time() + self.timeout_seconds
         while True:
-            message = await receive()
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                await JSONResponse({"detail": "Request body deadline exceeded"}, status_code=408)(scope, receive, send)
+                return
+            try:
+                message = await asyncio.wait_for(receive(), timeout=remaining)
+            except TimeoutError:
+                await JSONResponse({"detail": "Request body deadline exceeded"}, status_code=408)(scope, receive, send)
+                return
             if message["type"] == "http.disconnect":
                 return
             if message["type"] != "http.request":
