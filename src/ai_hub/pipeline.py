@@ -90,12 +90,22 @@ class DatasetLoader:
 
     @staticmethod
     def load_numpy(path: str) -> np.ndarray:
-        return np.load(path)
+        data = np.load(path, allow_pickle=False, max_header_size=10_000)
+        if not isinstance(data, np.ndarray):
+            if hasattr(data, "close"):
+                data.close()
+            raise ValueError("Expected a single NumPy array")
+        if data.dtype.hasobject:
+            raise ValueError("Object arrays are not supported")
+        return data
 
     @staticmethod
     def save_numpy(data: np.ndarray, path: str):
+        array = np.asarray(data)
+        if array.dtype.hasobject:
+            raise ValueError("Object arrays are not supported")
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        np.save(path, data)
+        np.save(path, array, allow_pickle=False)
 
     @staticmethod
     def load_json(path: str) -> Dict:
