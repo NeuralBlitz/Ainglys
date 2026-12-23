@@ -121,9 +121,10 @@ class SystemProfiler:
 
         self.initial_memory_mb = self.process.memory_info().rss / 1024 / 1024
 
-        yield
-
-        gc.collect()
+        try:
+            yield
+        finally:
+            gc.collect()
 
     def get_memory_usage_mb(self) -> float:
         """Get current memory usage in MB."""
