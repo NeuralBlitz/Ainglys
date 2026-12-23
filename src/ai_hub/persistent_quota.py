@@ -40,7 +40,9 @@ class PersistentRequestQuota:
         request_limit: int,
         training_limit: int,
     ) -> int | None:
-        if not (1 <= training_limit <= request_limit <= 10000):
+        if (type(request_limit) is not int or type(training_limit) is not int
+                or type(training) is not bool
+                or not 1 <= training_limit <= request_limit <= 10000):
             raise ValueError("Quota limits are invalid")
         if not isinstance(identity, str) or not 1 <= len(identity) <= 80:
             raise ValueError("Quota identity is invalid")
