@@ -86,3 +86,10 @@ def status(job_id):
 @click.argument("job_id")
 def cancel(job_id):
     _request("POST", _job_path(job_id) + "/cancel")
+
+
+@jobs.command("result")
+@click.argument("job_id")
+def result(job_id):
+    """Retrieve owned successful result metadata (requires result API)."""
+    _request("GET", _job_path(job_id) + "/result")
