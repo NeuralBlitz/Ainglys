@@ -104,6 +104,22 @@ class HyperparameterOptimizer:
                 )
             )
         """
+        for space in params.values():
+            if not isinstance(space, HyperparameterSpace):
+                raise ValueError("Invalid search space")
+            if space.param_type == "categorical":
+                if not space.choices or len(space.choices) > 10000:
+                    raise ValueError("Invalid categorical search space")
+            elif space.param_type in {"continuous", "discrete", "log_uniform"}:
+                low, high = space.bounds
+                if not np.isfinite([low, high]).all() or low > high:
+                    raise ValueError("Invalid search bounds")
+                if space.param_type == "log_uniform" and low <= 0:
+                    raise ValueError("Log-uniform bounds must be positive")
+                if space.param_type == "discrete" and (int(low) != low or int(high) != high or high-low > 10000):
+                    raise ValueError("Discrete search bounds must be integral and bounded")
+            else:
+                raise ValueError("Unknown search space type")
         self.search_space = params
 
     def optimize(
