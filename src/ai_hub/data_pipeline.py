@@ -293,6 +293,12 @@ class DataPipeline:
             report = self.validator.validate_dataframe(data)
         elif isinstance(data, list):
             report = self.validator.validate_batch(data)
+        elif isinstance(data, np.ndarray):
+            if data.ndim == 0:
+                raise ValueError("Pipeline array validation requires a sample axis")
+            if data.ndim > 2:
+                raise ValueError("Pipeline array validation supports one or two dimensions")
+            report = self.validator.validate_dataframe(pd.DataFrame(data))
         else:
             report = DataQualityReport(
                 total_records=1 if data else 0, valid_records=1 if data else 0
@@ -398,6 +404,7 @@ class DataPipeline:
         all_missing = {}
         all_outliers = {}
         total_duplicates = 0
+        schema_violations = []
 
         for report in self.quality_reports:
             for col, count in report.missing_values.items():
@@ -405,6 +412,7 @@ class DataPipeline:
             for col, count in report.outliers.items():
                 all_outliers[col] = all_outliers.get(col, 0) + count
             total_duplicates += report.duplicates
+            schema_violations.extend(report.schema_violations)
 
         return DataQualityReport(
             total_records=total_records,
@@ -412,6 +420,7 @@ class DataPipeline:
             missing_values=all_missing,
             outliers=all_outliers,
             duplicates=total_duplicates,
+            schema_violations=schema_violations,
         )
 
     def save_checkpoint(self, filepath: str):
