@@ -83,9 +83,12 @@ api_keys_db: Dict[str, Dict] = {}
 
 def hash_password(password: str) -> str:
     """Generate a salted, iterated PBKDF2-SHA256 password hash."""
+    if not isinstance(password, str) or not 1 <= len(password) <= 4096:
+        raise ValueError("Invalid password length or type")
+    password_bytes = password.encode("utf-8")
     salt = secrets.token_bytes(16)
     iterations = 600_000
-    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    key = hashlib.pbkdf2_hmac("sha256", password_bytes, salt, iterations)
     return f"pbkdf2_sha256${iterations}${salt.hex()}${key.hex()}"
 
 
