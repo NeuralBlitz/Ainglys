@@ -354,19 +354,14 @@ async def security_headers_middleware(request, call_next):
 # Input sanitization
 def sanitize_path(path: str) -> str:
     """Sanitize file path to prevent directory traversal."""
-    # Remove null bytes
-    path = path.replace("\x00", "")
-
-    # Normalize path
-    import os.path
-
-    path = os.path.normpath(path)
-
-    # Check for directory traversal
-    if ".." in path or path.startswith("/"):
+    from pathlib import PurePosixPath, PureWindowsPath
+    if not isinstance(path, str) or not path or "\x00" in path or len(path) > 1024:
         raise HTTPException(status_code=400, detail="Invalid path")
-
-    return path
+    windows = PureWindowsPath(path)
+    normalized = PurePosixPath(path.replace("\\", "/"))
+    if windows.drive or windows.root or normalized.is_absolute() or ".." in normalized.parts or not normalized.parts:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    return normalized.as_posix()
 
 
 def secure_torch_load(filepath: str, map_location="cpu"):
