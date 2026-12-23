@@ -289,6 +289,8 @@ class FeatureStore:
         Returns:
             DataFrame with features for requested entities
         """
+        if len(set(feature_names)) != len(feature_names) or "entity_id" in feature_names:
+            raise ValueError("Feature names must be unique and not reserved")
         result = pd.DataFrame({"entity_id": entity_ids})
 
         for feature_name in feature_names:
@@ -296,7 +298,7 @@ class FeatureStore:
             feature_df = feature_df[feature_df["entity_id"].isin(entity_ids)]
             feature_df = feature_df.rename(columns={"value": feature_name})
             result = result.merge(
-                feature_df[["entity_id", feature_name]], on="entity_id", how="left"
+                feature_df[["entity_id", feature_name]], on="entity_id", how="left", validate="many_to_one"
             )
 
         return result
@@ -318,6 +320,8 @@ class FeatureStore:
         Returns:
             DataFrame with all feature data
         """
+        if len(set(feature_names)) != len(feature_names) or "entity_id" in feature_names:
+            raise ValueError("Feature names must be unique and not reserved")
         result = None
 
         for feature_name in feature_names:
@@ -330,12 +334,14 @@ class FeatureStore:
                 feature_df = feature_df[feature_df["timestamp"] <= end_date]
 
             feature_df = feature_df.rename(columns={"value": feature_name})
+            if not feature_df["entity_id"].is_unique or feature_df["entity_id"].isna().any():
+                raise ValueError("Invalid stored feature entity cardinality")
 
             if result is None:
                 result = feature_df[["entity_id", feature_name]]
             else:
                 result = result.merge(
-                    feature_df[["entity_id", feature_name]], on="entity_id", how="outer"
+                    feature_df[["entity_id", feature_name]], on="entity_id", how="outer", validate="one_to_one"
                 )
 
         return result
