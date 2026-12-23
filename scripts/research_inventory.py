@@ -91,11 +91,11 @@ def inspect_project(root: Path, directory: Path) -> dict[str, Any]:
     test_root = directory / "tests"
     source = [
         p for p in _py_files(src_root) if p.name != "__init__.py"
-    ] if src_root.is_dir() else []
+    ] if src_root.is_dir() and not src_root.is_symlink() else []
     tests = [
         p for p in _py_files(test_root)
         if p.name.startswith("test_")
-    ] if test_root.is_dir() else []
+    ] if test_root.is_dir() and not test_root.is_symlink() else []
     core = [p for p in source if p.name == "core.py"]
     only_template = len(source) == 1 and len(core) == 1 and _classify_scaffold(core[0])
 
@@ -107,8 +107,8 @@ def inspect_project(root: Path, directory: Path) -> dict[str, Any]:
         implementation_signal = "no_source_module"
 
     project_checks = {
-        "manifest": (directory / "pyproject.toml").is_file(),
-        "readme": (directory / "README.md").is_file(),
+        "manifest": (directory / "pyproject.toml").is_file() and not (directory / "pyproject.toml").is_symlink(),
+        "readme": (directory / "README.md").is_file() and not (directory / "README.md").is_symlink(),
         "tests": bool(tests),
         "source": bool(source),
     }
@@ -136,7 +136,7 @@ def inspect_project(root: Path, directory: Path) -> dict[str, Any]:
 def build_inventory(root: Path, *, commit: str = "") -> dict[str, Any]:
     root = root.resolve()
     projects_root = root / "projects"
-    if not projects_root.is_dir():
+    if not projects_root.is_dir() or projects_root.is_symlink():
         raise ValueError("Ainglys projects/ directory does not exist")
     directories = sorted(
         p for p in projects_root.iterdir()
