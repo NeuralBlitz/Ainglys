@@ -50,7 +50,9 @@ class RequestQuota:
         The raw API key is never persisted. A rotated key begins a fresh window.
         Calls are atomic under one process-local mutex.
         """
-        if not (1 <= request_limit <= 10000 and 1 <= training_limit <= request_limit):
+        if (type(request_limit) is not int or type(training_limit) is not int
+                or type(training) is not bool
+                or not 1 <= training_limit <= request_limit <= 10000):
             raise ValueError("Quota limits are invalid")
         fingerprint = hashlib.sha256(api_key.encode("utf-8")).digest()
         with self._lock:
@@ -102,7 +104,9 @@ class PrincipalRequestQuotas:
         request_limit: int,
         training_limit: int,
     ) -> int | None:
-        if not (1 <= request_limit <= 10000 and 1 <= training_limit <= request_limit):
+        if (type(request_limit) is not int or type(training_limit) is not int
+                or type(training) is not bool
+                or not 1 <= training_limit <= request_limit <= 10000):
             raise ValueError("Quota limits are invalid")
         digest = hashlib.sha256(client_id.encode("utf-8")).digest()
         with self._lock:
