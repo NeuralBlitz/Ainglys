@@ -164,6 +164,28 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health
           compose_quota exec -T api python -c 'import os, sqlite3; db=sqlite3.connect(os.environ["AI_HUB_QUOTA_DB"]); assert db.execute("SELECT count(*) FROM quota_events").fetchone()[0] == 1'
+      - name: Verify scoped job admission survives container recreation
+        run: |
+          export CI_JOB_TOKEN="ci-job-only-token-at-least-32-characters"
+          export AI_HUB_API_KEYS_JSON="$(python -c 'import os,hashlib,json; print(json.dumps([{"id":"ci-job","sha256":hashlib.sha256(os.environ["CI_JOB_TOKEN"].encode()).hexdigest(),"scopes":["read","train"]}]))')"
+          compose_jobs() { docker compose -f docker-compose.yml -f compose.jobs.yml "$@"; }
+          trap 'compose_jobs down -v --remove-orphans' EXIT
+          compose_jobs config --quiet
+          compose_jobs up -d --no-deps --no-build --force-recreate api
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8000/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health
+          job_id=$(curl --fail --silent -X POST -H "X-API-Key: $CI_JOB_TOKEN" -H "Idempotency-Key: ci-job-1" -H "Content-Type: application/json" -d '{"epochs":1}' http://127.0.0.1:8000/jobs | python -c 'import json,sys; x=json.load(sys.stdin); assert x["state"]=="queued"; print(x["id"])')
+          compose_jobs up -d --no-deps --no-build --force-recreate api
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8000/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent -H "X-API-Key: $CI_JOB_TOKEN" "http://127.0.0.1:8000/jobs/$job_id" | python -c 'import json,sys; assert json.load(sys.stdin)["state"]=="queued"'
+          curl --fail --silent -X POST -H "X-API-Key: $CI_JOB_TOKEN" "http://127.0.0.1:8000/jobs/$job_id/cancel"
+          curl --fail --silent -H "X-API-Key: $CI_JOB_TOKEN" "http://127.0.0.1:8000/jobs/$job_id" | python -c 'import json,sys; assert json.load(sys.stdin)["state"]=="cancelled"'
       - name: Capture logs and remove container
         if: always()
         run: |
