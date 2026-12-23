@@ -95,7 +95,8 @@ class PaperGenerator:
 
         # Sections
         for section in self.sections:
-            latex.extend(self._render_section(section))
+            if section.title.casefold() != "abstract":
+                latex.extend(self._render_section(section))
 
         # Figures
         if self.figures:
