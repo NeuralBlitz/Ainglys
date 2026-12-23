@@ -25,6 +25,8 @@ from typing import Dict, List, Optional, Callable, Any, Tuple
 from dataclasses import dataclass, field
 from pathlib import Path
 import json
+import os
+import tempfile
 import psutil
 import gc
 from contextlib import contextmanager
@@ -78,9 +80,18 @@ class BenchmarkSuite:
         }
 
     def save(self, filepath: str):
-        """Save results to JSON file."""
-        with open(filepath, "w") as f:
-            json.dump(self.to_dict(), f, indent=2)
+        """Save finite results atomically to JSON file."""
+        payload = json.dumps(self.to_dict(), indent=2, allow_nan=False)
+        path = Path(filepath)
+        fd, temporary = tempfile.mkstemp(prefix=".benchmark-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
 
 class SystemProfiler:
