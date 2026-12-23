@@ -8,6 +8,9 @@ Usage:
 """
 
 import os
+import keyword
+import re
+import shutil
 import argparse
 from pathlib import Path
 from datetime import datetime
@@ -333,7 +336,13 @@ def create_package(
         output_dir: Where to create the package
     """
     # Normalize name
+    if not isinstance(name, str):
+        raise ValueError("Invalid package name")
     package_name = name.lower().replace("-", "_").replace(" ", "_")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", package_name) or keyword.iskeyword(package_name) or package_name.endswith("_") or "__" in package_name:
+        raise ValueError("Invalid package name")
+    if package_type not in {"general", "meta-learning", "optimization", "architecture", "field-theory"}:
+        raise ValueError("Invalid package type")
     class_name = "".join(word.capitalize() for word in package_name.split("_"))
 
     if description is None:
@@ -344,8 +353,8 @@ def create_package(
     src_path = base_path / "src" / package_name
     tests_path = base_path / "tests"
 
-    for path in [src_path, tests_path]:
-        path.mkdir(parents=True, exist_ok=True)
+    if base_path.exists() or base_path.is_symlink():
+        raise FileExistsError("Package destination already exists")
 
     # Template variables
     template_vars = {
@@ -367,13 +376,18 @@ def create_package(
         (tests_path / "test_core.py", TEST_TEMPLATE),
     ]
 
-    for filepath, template in files_to_create:
-        content = template.format(**template_vars)
-        with open(filepath, "w") as f:
-            f.write(content)
-
-    # Create empty __init__.py for tests
-    (tests_path / "__init__.py").touch()
+    rendered = [(filepath, template.format(**template_vars)) for filepath, template in files_to_create]
+    base_path.mkdir(parents=True, exist_ok=False)
+    try:
+        src_path.mkdir(parents=True)
+        tests_path.mkdir()
+        for filepath, content in rendered:
+            with open(filepath, "x", encoding="utf-8") as f:
+                f.write(content)
+        (tests_path / "__init__.py").touch(exist_ok=False)
+    except Exception:
+        shutil.rmtree(base_path)
+        raise
 
     print(f"✅ Created package '{package_name}' at {base_path}")
     print(f"\nNext steps:")
