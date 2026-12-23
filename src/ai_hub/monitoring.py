@@ -407,41 +407,30 @@ class ModelMonitor:
         self, metric: str = "accuracy", threshold: float = 0.1
     ) -> DriftReport:
         """Check for performance regression (concept drift)."""
-        if len(self.performance_history) < 2:
-            return DriftReport(
-                timestamp=datetime.now(),
-                has_drift=False,
-                drift_score=0.0,
-                drift_type="concept",
-            )
-
-        recent = self.performance_history[-10:]
-        recent_values = [
-            getattr(m, metric) for m in recent if getattr(m, metric) is not None
-        ]
-
-        if len(recent_values) < 2:
-            return DriftReport(
-                timestamp=datetime.now(),
-                has_drift=False,
-                drift_score=0.0,
-                drift_type="concept",
-            )
-
-        # Calculate average recent performance
-        recent_avg = np.mean(recent_values)
-
-        # Compare to baseline (earlier performance)
-        baseline_values = [
-            getattr(m, metric)
-            for m in self.performance_history[:50]
-            if getattr(m, metric) is not None
-        ]
-        baseline_avg = np.mean(baseline_values) if baseline_values else recent_avg
-
-        return self.concept_detector.detect_performance_drift(
-            recent_avg, baseline_avg, threshold
-        )
+        if metric not in {"accuracy", "precision", "recall", "f1_score", "throughput", "latency_ms"}:
+            raise ValueError("Unknown performance metric")
+        if not np.isfinite(threshold) or threshold < 0:
+            raise ValueError("Invalid regression threshold")
+        values = [getattr(m, metric) for m in self.performance_history if getattr(m, metric) is not None]
+        if len(values) < 4:
+            return DriftReport(timestamp=datetime.now(), has_drift=False, drift_score=0.0,
+                               drift_type="concept", statistics={"status": "insufficient_data"})
+        window = min(10, len(values) // 2)
+        recent = values[-window:]
+        baseline = values[:-window][:50]
+        recent_avg, baseline_avg = float(np.mean(recent)), float(np.mean(baseline))
+        if not np.isfinite([recent_avg, baseline_avg]).all():
+            raise ValueError("Nonfinite performance history")
+        # Increased latency is degradation; decreased other metrics is degradation.
+        if metric == "latency_ms":
+            report = self.concept_detector.detect_performance_drift(-recent_avg, -baseline_avg, threshold)
+            report.statistics["recent_performance"] = recent_avg
+            report.statistics["reference_performance"] = baseline_avg
+        else:
+            report = self.concept_detector.detect_performance_drift(recent_avg, baseline_avg, threshold)
+        report.statistics.update(metric=metric, baseline_samples=len(baseline),
+                                 recent_samples=len(recent), status="evaluated")
+        return report
 
     def trigger_alert(self, message: str, severity: str = "warning", data: Dict = None):
         """Trigger a monitoring alert."""
