@@ -134,7 +134,10 @@ class DatasetVersionManager:
             raise ValueError("Snapshot source escapes version directory")
         if not source.is_file() or source.stat().st_size > MAX_FILE_BYTES:
             raise ValueError(f"Snapshot missing or oversized: {relative}")
-        payload = source.read_bytes()
+        with source.open("rb") as stream:
+            payload = stream.read(MAX_FILE_BYTES + 1)
+        if len(payload) > MAX_FILE_BYTES:
+            raise ValueError("Snapshot file exceeds size limit")
         if hashlib.sha256(payload).hexdigest() != checksum:
             raise ValueError(f"Dataset snapshot checksum mismatch: {relative}")
         return payload
@@ -154,7 +157,10 @@ class DatasetVersionManager:
                 size = source.stat().st_size
                 if size > MAX_FILE_BYTES or total_size + size > MAX_TOTAL_BYTES:
                     raise ValueError("Snapshot file or total size limit exceeded")
-                payload = source.read_bytes()
+                with source.open("rb") as stream:
+                    payload = stream.read(MAX_FILE_BYTES + 1)
+                if len(payload) > MAX_FILE_BYTES or total_size + len(payload) > MAX_TOTAL_BYTES:
+                    raise ValueError("Snapshot file or total size limit exceeded")
                 total_size += len(payload)
                 if len(payload) > MAX_FILE_BYTES or total_size > MAX_TOTAL_BYTES:
                     raise ValueError("Snapshot file or total size limit exceeded")
