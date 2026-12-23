@@ -1,6 +1,6 @@
 # Scoped job management API (experimental, opt-in)
 
-This API persists bounded synthetic-training job specifications and exposes owner-scoped lifecycle management. It **does not execute queued jobs**, start a worker, change the synchronous training endpoints, or provide result artifacts. Do not enable it for production until worker isolation and publication fencing are validated.
+This API persists bounded synthetic-training job specifications and exposes owner-scoped lifecycle management. The API itself does not execute jobs or start a worker. A trusted local operator can explicitly dispatch one job and retrieve validated result metadata; no trained-model artifacts are published. The synchronous training endpoints remain independent. Do not enable it for production until worker isolation and publication fencing are validated.
 
 ## Configuration
 
@@ -22,6 +22,7 @@ Keep the named job volume across container recreation. This overlay does not sta
 | POST | /jobs | train |
 | GET | /jobs | read |
 | GET | /jobs/{job_id} | read |
+| GET | /jobs/{job_id}/result | read |
 | POST | /jobs/{job_id}/cancel | train |
 
 The authenticated client ID determines ownership. The HTTP layer hashes a domain-separated client ID to a stable ledger owner identifier. Do not reuse this reserved owner namespace for other internal jobs. The body cannot set its owner, operation kind, or worker identity. Reads and cancellation of another owner's valid job ID return 404; response views never expose specifications, claim tokens, or internal owner identifiers.
@@ -42,6 +43,18 @@ List results are ordered by creation time and ID descending, with `limit` 1–10
 
 Cancelling a queued job marks it cancelled. Cancelling a running job requests cooperative cancellation; this does not prove execution stopped. Repeated cancellation of an already cancelled job is accepted; succeeded or failed jobs return 409. See [JOB_LEDGER.md](JOB_LEDGER.md) for lease and retention semantics. A pruned record no longer deduplicates later retries.
 
+## Explicit execution and result retrieval
+
+In a trusted installed environment with the same private local job database configured, run:
+
+```sh
+python -m ai_hub.job_dispatch --timeout 90
+```
+
+The command claims at most one eligible job. "completed" means that a terminal ledger transition committed, not necessarily training success. "idle" means no eligible claim; "lost-claim" means no terminal update was accepted. No daemon or automatic retry is provided.
+
+For a successful job, GET /jobs/{job_id}/result returns its ID and validated final_loss and epochs metadata. Missing, unpublished and foreign results return 404. The CLI command ai-hub jobs result JOB_ID retrieves the same metadata. The fixed CPU subprocess is trusted code, not a security sandbox.
+
 ## Remaining integration gates
 
-An authenticated worker protocol, typed execution dispatch, hard runtime limits, resource reservations, artifact publication fencing, result retrieval, request-body limits at the ingress, and operational recovery remain outstanding. Existing synchronous training routes continue to operate independently. No multi-host execution or exactly-once guarantee is provided.
+OS-level execution isolation, supervised worker lifecycle, hard CPU and memory reservations, trained-artifact publication fencing, external ingress limits and operational recovery remain outstanding. Existing synchronous training routes continue to operate independently. No multi-host execution or exactly-once guarantee is provided.
