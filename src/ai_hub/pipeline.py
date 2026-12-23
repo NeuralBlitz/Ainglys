@@ -71,6 +71,8 @@ class DataAugmentation:
 
     @staticmethod
     def shuffle(data: np.ndarray, labels: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        if len(data) != len(labels):
+            raise ValueError("Data and labels must have equal lengths")
         indices = np.random.permutation(len(data))
         return data[indices], labels[indices]
 
@@ -78,7 +80,11 @@ class DataAugmentation:
     def split(
         data: np.ndarray, labels: np.ndarray, train_ratio: float = 0.8
     ) -> Tuple[Tuple[np.ndarray, np.ndarray], Tuple[np.ndarray, np.ndarray]]:
+        if len(data) != len(labels) or not 0 < train_ratio < 1:
+            raise ValueError("Invalid aligned train/test split")
         split_idx = int(len(data) * train_ratio)
+        if not 0 < split_idx < len(data):
+            raise ValueError("Train and test partitions must both be nonempty")
         return (
             (data[:split_idx], labels[:split_idx]),
             (data[split_idx:], labels[split_idx:]),
