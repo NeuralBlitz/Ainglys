@@ -11,6 +11,7 @@ from torch.utils.data import DataLoader, Dataset
 import numpy as np
 from dataclasses import dataclass
 import time
+import math
 from datetime import datetime
 
 # Try to import Ray
@@ -38,6 +39,14 @@ class DistributedConfig:
     learning_rate: float = 0.001
 
     def __post_init__(self):
+        if any(type(v) is not int or v < 1 for v in (self.num_workers, self.batch_size, self.epochs)):
+            raise ValueError("Worker, batch and epoch counts must be positive integers")
+        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
+            raise ValueError("Learning rate must be positive and finite")
+        if self.resources_per_worker is not None:
+            if not isinstance(self.resources_per_worker, dict) or any(not isinstance(k, str) or not k or not isinstance(v,(int,float)) or not math.isfinite(v) or v < 0 for k,v in self.resources_per_worker.items()):
+                raise ValueError("Invalid worker resource mapping")
+            self.resources_per_worker = dict(self.resources_per_worker)
         if self.resources_per_worker is None:
             self.resources_per_worker = {"CPU": 2, "GPU": 1 if self.use_gpu else 0}
 
