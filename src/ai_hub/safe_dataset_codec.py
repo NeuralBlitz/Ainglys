@@ -17,6 +17,27 @@ MAX_DATASET_BYTES = 32 * 1024 * 1024
 _FORMAT_SUFFIXES = {"npy": ".npy", "dataframe-json": ".frame.json", "json": ".json"}
 
 
+def _unique_fields(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("Duplicate dataset JSON field")
+        obj[key] = value
+    return obj
+
+
+def _reject_constant(value):
+    raise ValueError("Nonfinite JSON number")
+
+
+def _decode_json(payload):
+    try:
+        return json.loads(payload.decode("utf-8"), object_pairs_hook=_unique_fields,
+                          parse_constant=_reject_constant)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("Invalid dataset JSON") from exc
+
+
 def file_suffix(format_name: str) -> str:
     try:
         return _FORMAT_SUFFIXES[format_name]
@@ -65,8 +86,8 @@ def decode_dataset(payload: bytes, format_name: str) -> Any:
             raise ValueError("Invalid NumPy snapshot")
         return data
     if format_name == "dataframe-json":
-        obj = json.loads(payload.decode("utf-8"))
+        obj = _decode_json(payload)
         if not isinstance(obj, dict) or set(obj) != {"columns", "index", "data"}:
             raise ValueError("Malformed DataFrame snapshot")
         return pd.read_json(StringIO(payload.decode("utf-8")), orient="split")
-    return json.loads(payload.decode("utf-8"))
+    return _decode_json(payload)
