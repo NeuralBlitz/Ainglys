@@ -26,6 +26,7 @@ def _jwt_secret() -> str:
     return secret
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
+MAX_JWT_CHARS = 16384
 
 # Security schemes
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token", auto_error=False)
@@ -139,11 +140,15 @@ def create_access_token(data: Dict, expires_delta: Optional[timedelta] = None) -
 
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, _jwt_secret(), algorithm=ALGORITHM)
+    if len(encoded_jwt) > MAX_JWT_CHARS:
+        raise ValueError("Access token exceeds allowed size")
     return encoded_jwt
 
 
 def verify_token(token: str) -> TokenData:
     """Verify JWT token."""
+    if not isinstance(token, str) or not 1 <= len(token) <= MAX_JWT_CHARS:
+        raise HTTPException(status_code=401, detail="Invalid authentication credentials")
     try:
         payload = jwt.decode(token, _jwt_secret(), algorithms=[ALGORITHM],
                              options={"require": ["exp", "sub"]})
@@ -160,7 +165,7 @@ def verify_token(token: str) -> TokenData:
         return TokenData(username=username, scopes=scopes)
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token has expired")
-    except jwt.InvalidTokenError:
+    except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError):
         raise HTTPException(
             status_code=401, detail="Invalid authentication credentials"
         )
