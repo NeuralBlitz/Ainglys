@@ -52,6 +52,7 @@ class DistributedTrainer:
     def __init__(self, config: Optional[DistributedConfig] = None):
         self.config = config or DistributedConfig()
         self.is_initialized = False
+        self._owns_ray_runtime = False
 
         if not RAY_AVAILABLE:
             raise ImportError(
@@ -64,12 +65,14 @@ class DistributedTrainer:
         """Initialize Ray runtime."""
         if not ray.is_initialized():
             ray.init(ignore_reinit_error=True)
+            self._owns_ray_runtime = True
         self.is_initialized = True
 
     def shutdown(self):
         """Shutdown Ray runtime."""
-        if ray.is_initialized():
+        if self._owns_ray_runtime and ray.is_initialized():
             ray.shutdown()
+        self._owns_ray_runtime = False
         self.is_initialized = False
 
     def train_distributed(
