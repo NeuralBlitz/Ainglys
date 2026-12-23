@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Callable, Any, Iterator, Union
 from dataclasses import dataclass, field
 from pathlib import Path
 import json
+from copy import deepcopy
 import hashlib
 import time
 from abc import ABC, abstractmethod
@@ -247,6 +248,13 @@ class LoadStage(PipelineStage):
         return data
 
 
+def _execute_pipeline_batch(args):
+    name, stages, batch = args
+    pipeline = DataPipeline(name)
+    pipeline.stages = deepcopy(stages)
+    return pipeline.execute(batch)
+
+
 class DataPipeline:
     """
     Complete data pipeline for ML workflows.
@@ -366,22 +374,18 @@ class DataPipeline:
         Returns:
             List of processed batches
         """
-        num_workers = num_workers or mp.cpu_count()
-
+        num_workers = min(32, mp.cpu_count()) if num_workers is None else num_workers
+        if type(num_workers) is not int or not 1 <= num_workers <= 32:
+            raise ValueError("Invalid pipeline worker count")
         Executor = ProcessPoolExecutor if use_processes else ThreadPoolExecutor
-
-        def process_batch(batch):
-            # Create a copy of pipeline for this batch
-            batch_pipeline = DataPipeline(f"{self.name}_batch")
-            batch_pipeline.stages = self.stages
-            return batch_pipeline.execute(batch)
 
         print(
             f"Executing pipeline on {len(data_batches)} batches with {num_workers} workers"
         )
 
         with Executor(max_workers=num_workers) as executor:
-            results = list(executor.map(process_batch, data_batches))
+            arguments = ((f"{self.name}_batch", self.stages, batch) for batch in data_batches)
+            results = list(executor.map(_execute_pipeline_batch, arguments))
 
         return results
 
