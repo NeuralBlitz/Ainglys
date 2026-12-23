@@ -136,6 +136,19 @@ def get_job(request: Request, job_id: str):
     return _job_view(job)
 
 
+@app.get("/jobs/{job_id}/result", dependencies=[Depends(require_api_key)])
+def get_job_result(request: Request, job_id: str):
+    ledger = _job_ledger()
+    owner = _job_owner(request)
+    try:
+        result = ledger.get_result(owner, job_id)
+    except JobStoreError:
+        raise HTTPException(status_code=503, detail="Job ledger unavailable")
+    if result is None:
+        raise HTTPException(status_code=404, detail="Job result not found")
+    return {"id": job_id, "result": result}
+
+
 @app.post("/jobs/{job_id}/cancel", dependencies=[Depends(require_api_key)])
 def cancel_job(request: Request, job_id: str):
     ledger = _job_ledger()
