@@ -313,7 +313,10 @@ class ExperimentTracker:
 
     def compare_runs(self, run_ids: List[str]) -> Dict:
         """Compare multiple runs."""
-        runs = [r for r in self.runs if r.run_id in run_ids]
+        by_id = {r.run_id: r for r in self.runs}
+        if len(set(run_ids)) != len(run_ids) or any(run_id not in by_id for run_id in run_ids):
+            raise ValueError("Unknown or duplicate experiment run ID")
+        runs = [by_id[run_id] for run_id in run_ids]
 
         comparison = {
             "runs": [asdict(r) for r in runs],
@@ -340,11 +343,13 @@ class ExperimentTracker:
         return comparison
 
     def get_best_run(self, metric: str, mode: str = "max") -> Optional[ExperimentRun]:
-        """Get best run based on metric."""
+        """Get best completed run based on metric."""
+        if mode not in {"min", "max"}:
+            raise ValueError("Unknown metric selection mode")
         if not self.runs:
             return None
 
-        valid_runs = [r for r in self.runs if metric in r.metrics and r.metrics[metric]]
+        valid_runs = [r for r in self.runs if r.status == "completed" and metric in r.metrics and r.metrics[metric]]
 
         if not valid_runs:
             return None
