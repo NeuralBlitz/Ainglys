@@ -8,6 +8,7 @@ Provides automated hyperparameter tuning with multiple strategies:
 - Population Based Training (PBT)
 """
 
+import math
 import numpy as np
 import torch
 import torch.nn as nn
@@ -372,6 +373,9 @@ class HyperparameterOptimizer:
             if val_fn:
                 metric = val_fn(model)
 
+            metric = float(metric)
+            if not math.isfinite(metric):
+                raise ValueError("Objective score must be finite")
             # Record
             result = {
                 "iteration": iteration,
@@ -392,6 +396,8 @@ class HyperparameterOptimizer:
 
     def _is_better(self, score: float, best_score: float) -> bool:
         """Check if score is better than best_score."""
+        if not math.isfinite(score):
+            return False
         if self.config.objective_mode == "min":
             return score < best_score
         else:
@@ -411,6 +417,8 @@ class HyperparameterOptimizer:
             },
         }
 
+        if self.best_params is None or self.best_score is None or not math.isfinite(self.best_score):
+            raise RuntimeError("No finite successful optimization trial")
         # Save results
         output_file = (
             Path(self.config.output_dir)
