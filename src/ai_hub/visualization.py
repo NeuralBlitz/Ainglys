@@ -10,6 +10,7 @@ Provides interactive visualizations for:
 """
 
 import json
+import math
 from typing import Dict, List, Optional, Any, Union
 from dataclasses import dataclass
 from datetime import datetime
@@ -46,10 +47,14 @@ class MetricsVisualizer:
 
     def __init__(self, config: Optional[DashboardConfig] = None):
         self.config = config or DashboardConfig()
+        if type(self.config.max_points) is not int or not 1 <= self.config.max_points <= 100000:
+            raise ValueError("Invalid visualization history limit")
         self.history: Dict[str, List[Dict]] = {}
 
     def add_metric(self, run_id: str, metric_name: str, value: float, step: int):
         """Add a metric value."""
+        if type(step) is not int or step < 0 or not math.isfinite(value):
+            raise ValueError("Invalid metric point")
         if run_id not in self.history:
             self.history[run_id] = []
 
@@ -61,6 +66,7 @@ class MetricsVisualizer:
                 "timestamp": datetime.now().isoformat(),
             }
         )
+        del self.history[run_id][:-self.config.max_points]
 
     def create_training_dashboard(self, run_id: str) -> Optional[Dict]:
         """Create comprehensive training metrics dashboard."""
