@@ -22,6 +22,19 @@ DEFAULT_CONFIG = {
 }
 
 
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate configuration field")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError("Configuration numbers must be finite")
+
+
 def _merge(defaults, overrides):
     result = deepcopy(defaults)
     for key, value in overrides.items():
@@ -42,11 +55,18 @@ class Config:
 
     def _load_config(self) -> Dict[str, Any]:
         if os.path.exists(self.config_path):
-            with open(self.config_path, "r") as f:
-                loaded = json.load(f)
-                if not isinstance(loaded, dict):
-                    raise ValueError("Configuration must be an object")
-                return _merge(DEFAULT_CONFIG, loaded)
+            with open(self.config_path, "rb") as f:
+                raw = f.read(1024*1024 + 1)
+            if len(raw) > 1024*1024:
+                raise ValueError("Configuration file too large")
+            try:
+                loaded = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields,
+                                    parse_constant=_reject_constant)
+            except (ValueError, RecursionError) as exc:
+                raise ValueError("Invalid configuration JSON") from exc
+            if not isinstance(loaded, dict):
+                raise ValueError("Configuration must be an object")
+            return _merge(DEFAULT_CONFIG, loaded)
         return deepcopy(DEFAULT_CONFIG)
 
     def save(self):
@@ -71,7 +91,7 @@ class Config:
                 value = value[k]
             else:
                 return default
-        return value
+        return deepcopy(value)
 
     def set(self, key: str, value: Any):
         keys = key.split(".")
